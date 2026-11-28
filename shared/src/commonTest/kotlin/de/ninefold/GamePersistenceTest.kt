@@ -4,6 +4,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -36,8 +37,8 @@ class GamePersistenceTest {
         repository.markDone(puzzle)
 
         val reopened = GameRepository(storage)
-        assertEquals(game.copy(markedDone = true), reopened.game(puzzle))
-        assertTrue(reopened.game(puzzle)!!.completed)
+        val completedAt = assertNotNull(repository.game(puzzle)?.completedAt)
+        assertEquals(game.copy(markedDone = true, completedAt = completedAt), reopened.game(puzzle))
         assertEquals(123, reopened.elapsed(puzzle))
     }
 
@@ -72,7 +73,9 @@ class GamePersistenceTest {
         assertEquals(saved(puzzles[0], true).cells, trimmed.cells)
         assertTrue(trimmed.history.isEmpty())
         assertTrue(trimmed.redo.isEmpty())
-        puzzles.drop(1).forEach { assertEquals(saved(it, it != puzzles.last()), reopened.game(it)) }
+        puzzles.drop(1).forEach {
+            assertEquals(saved(it, it != puzzles.last()).copy(completedAt = repository.game(it)?.completedAt), reopened.game(it))
+        }
 
         // Undoing and completing again makes this the latest completion.
         reopened.saveGame(saved(puzzles[1], false))
@@ -227,10 +230,32 @@ class GamePersistenceTest {
         val storage = MemoryAppStorage()
         val repository = GameRepository(storage)
         val solved = SudokuFixtures.classic.solution!!.map { CellState(value = it.digitToInt()) }
-        repository.saveGame(SavedGame(SudokuFixtures.classic, solved, true))
-        assertTrue(GameRepository(storage).game(SudokuFixtures.classic)!!.completed)
+        val game = SavedGame(SudokuFixtures.classic, solved, true)
+        repository.saveGame(game)
+        val completionTime = assertNotNull(repository.game(game.puzzle)?.completedAt)
+        repository.saveGame(game.copy(redo = listOf(solved)))
+        assertEquals(completionTime, GameRepository(storage).game(game.puzzle)?.completedAt)
         repository.saveGame(SavedGame(SudokuFixtures.classic, SudokuFixtures.classic.startingCells(), true))
-        assertFalse(GameRepository(storage).game(SudokuFixtures.classic)!!.completed)
+        val undone = GameRepository(storage)
+        assertNull(undone.game(game.puzzle)?.completedAt)
+        assertTrue(undone.solvedGames().isEmpty())
+    }
+
+    @Test fun solvedListUsesCompletionTimeInsteadOfSaveOrPlayOrder() {
+        val storage = MemoryAppStorage()
+        val newest = SudokuFixtures.empty.copy(title = "Newest solve")
+        val earlier = SudokuFixtures.empty.copy(title = "Earlier solve")
+        val legacy = SudokuFixtures.empty.copy(title = "Legacy solve")
+        val games = listOf(newest to 2000L, earlier to 1000L, legacy to null).map { (puzzle, time) ->
+            SavedGame(puzzle, puzzle.startingCells(), true, markedDone = true, completedAt = time)
+        }
+        storage.write("ninefold.games.v1", Json.encodeToString(games.map { it.puzzle.storageId() }))
+        games.forEach { game ->
+            storage.write("ninefold.game.${game.puzzle.storageId()}.v1", Json.encodeToString(game))
+        }
+        val repository = GameRepository(storage)
+        repository.markPlayed(earlier)
+        assertEquals(games, repository.solvedGames())
     }
 
     @Test fun convertedPuzzleReopensWithoutNetworkAndRetainsArtwork() = runTest {

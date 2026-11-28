@@ -17,6 +17,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
+import kotlin.time.Clock
 
 interface AppStorage {
     fun entries(): Map<String, String>? = null
@@ -55,6 +56,7 @@ internal data class SavedGame(
     val fadedOutsideClues: Set<PuzzleOverlay> = emptySet(),
     val fadedOutsideArrows: Set<PuzzleArrow> = emptySet(),
     val markedDone: Boolean = false,
+    val completedAt: Long? = null,
 ) {
     val completed: Boolean get() = markedDone || puzzle.isComplete(cells)
 }
@@ -161,14 +163,34 @@ internal class GameRepository(
         write("recent-games", recentGames)
     }
     fun game(puzzle: Puzzle) = games[puzzle.storageId()]
+
+    fun solvedGames(): List<SavedGame> {
+        val completionOrder = completedGames.withIndex().associate { (index, id) -> id to index }
+        return games.entries.toList().asReversed().filter { it.value.completed }
+            .sortedWith(compareByDescending<Map.Entry<String, SavedGame>> { it.value.completedAt }
+                .thenBy { completionOrder[it.key] ?: Int.MAX_VALUE })
+            .map { it.value }
+    }
+
+    private fun SavedGame.withCompletionTime(previous: SavedGame?, complete: Boolean = completed): SavedGame {
+        val time = when {
+            !complete -> null
+            previous?.completed == true -> previous.completedAt
+            else -> Clock.System.now().toEpochMilliseconds()
+        }
+        return copy(completedAt = time)
+    }
+
     fun saveGame(game: SavedGame) {
         val id = game.puzzle.storageId()
-        val newlyCompleted = game.completed && games[id]?.completed != true
+        val previous = games[id]
+        val complete = game.completed
+        val newlyCompleted = complete && previous?.completed != true
         val previousCompletions = completedGames
-        games = games + (id to game)
+        games = games + (id to game.withCompletionTime(previous, complete))
         completedGames = when {
             newlyCompleted -> listOf(id) + completedGames.filter { it != id }
-            !game.completed -> completedGames.filter { it != id }
+            !complete -> completedGames.filter { it != id }
             else -> completedGames
         }.take(2)
         pruneHistory()
@@ -212,6 +234,7 @@ internal class GameRepository(
         }
         val updatedGame = oldGame?.copy(puzzle = puzzle, cells = reconcile(oldGame.cells),
             history = oldGame.history.map(::reconcile), redo = oldGame.redo.map(::reconcile))
+            ?.withCompletionTime(oldGame)
         // Do not publish the replacement until both persistent records have been saved.
         if (updatedGame != null) check(write("game.$sourceUrl", updatedGame)) {
             "Could not save the reimported puzzle."
