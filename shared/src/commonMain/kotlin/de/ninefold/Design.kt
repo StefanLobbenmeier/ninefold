@@ -12,7 +12,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 
-internal enum class Glyph { Back, Play, Pause, Grid, Add, Erase, Multiple, Undo, Redo, Rules, Check, Settings, Refresh, Share, Keyboard }
+internal enum class Glyph { Back, Play, Pause, Grid, Add, Erase, Multiple, Undo, Redo, Rules, Check, Settings, Refresh, Share, Keyboard, Pen }
 
 /** Small, consistent stroke icons; labels live on their interactive parents. */
 @Composable
@@ -26,6 +26,7 @@ internal fun AppIcon(glyph: Glyph, modifier: Modifier = Modifier) {
             drawPath(p, color, style = Stroke(1.8f * scale, cap = StrokeCap.Round))
         }
         when (glyph) {
+            Glyph.Pen -> path(3f to 21f, 5f to 15f, 17f to 3f, 21f to 7f, 9f to 19f, close = true)
             Glyph.Keyboard -> {
                 path(2f to 5f, 22f to 5f, 22f to 19f, 2f to 19f, close = true)
                 for (y in listOf(9f, 12f)) {

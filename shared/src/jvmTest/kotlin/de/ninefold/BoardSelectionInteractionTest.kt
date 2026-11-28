@@ -29,7 +29,8 @@ class BoardSelectionInteractionTest {
         notes: Map<CellPosition, CellState> = emptyMap(),
         settings: CheckingSettings = CheckingSettings(),
         keyboardController: SoftwareKeyboardController? = null,
-    ) {
+        onBrowse: () -> Unit = {},
+    ): GameRepository {
         val puzzle = SudokuFixtures.empty.copy(title = "Selection test", size = size, givens = ".".repeat(size * size))
         val repository = GameRepository(MemoryAppStorage())
         repository.saveSettings(settings)
@@ -40,11 +41,12 @@ class BoardSelectionInteractionTest {
                 Box(if (compact) Modifier.width(400.dp) else Modifier) {
                     CompositionLocalProvider(LocalSoftwareKeyboardController provides
                         (keyboardController ?: LocalSoftwareKeyboardController.current)) {
-                        SudokuApp(puzzle, repository, shareBaseUrl = "https://example.com/", onBrowse = {})
+                        SudokuApp(puzzle, repository, shareBaseUrl = "https://example.com/", onBrowse = onBrowse)
                     }
                 }
             }
         }
+        return repository
     }
 
     @Test fun compactZeroButtonEntersValuesAndNotes() {
@@ -67,7 +69,8 @@ class BoardSelectionInteractionTest {
             erase.performClick()
         }
         compose.onNodeWithText("Colour").performClick()
-        zero.assertIsNotEnabled()
+        zero.assertDoesNotExist()
+        compose.onNodeWithContentDescription("Pen tool").assertIsOff()
     }
 
     @Test fun letterKeyboardToggleReplacesZeroWithoutGatingPhysicalKeys() {
@@ -97,6 +100,81 @@ class BoardSelectionInteractionTest {
         compose.runOnIdle { assertEquals(false, keyboardRequested) }
         compose.onRoot().performKeyInput { pressKey(Key.J) }
         cell(2, 3).assertContentDescriptionContains("column 3, J", substring = true)
+    }
+
+    @Test fun penDrawsAndErasesLinesAndSymbolsWithoutChangingSelection() {
+        var browsed = false
+        val repository = openPlayer(compact = true, onBrowse = { browsed = true })
+        clickCell(2, 2)
+        compose.onNodeWithText("Colour").performClick()
+        val pen = compose.onNodeWithContentDescription("Pen tool")
+        pen.performClick().assertIsOn()
+        compose.onNodeWithContentDescription("Red, colour 7").performClick()
+        fun marks() = compose.runOnIdle { repository.games.values.single().cells.flatMap { it.penMarks } }
+        val red = CellColour.Red.number
+
+        drag(3, 1, 4)
+        val centers = (0..2).map { column ->
+            PenMark(GridPoint(2.5, column + .5), GridPoint(2.5, column + 1.5), colour = red)
+        }
+        assertEquals(centers, marks())
+        compose.onNodeWithContentDescription("Undo").performClick()
+        assertEquals(emptyList(), marks())
+        compose.onNodeWithContentDescription("Redo").performClick()
+        assertEquals(centers, marks())
+        drag(3, 4, 1)
+        assertEquals(emptyList(), marks())
+
+        val diagonalStart = cell(4, 4).fetchSemanticsNode().boundsInRoot.center
+        val diagonalEnd = cell(5, 5).fetchSemanticsNode().boundsInRoot.center
+        compose.onRoot().performTouchInput {
+            down(diagonalStart)
+            moveTo(diagonalStart + (diagonalEnd - diagonalStart) * .55f)
+            moveTo(diagonalEnd)
+            up()
+        }
+        assertEquals(listOf(PenMark(GridPoint(3.5, 3.5), GridPoint(4.5, 4.5), colour = red)), marks())
+        compose.onNodeWithContentDescription("Undo").performClick()
+
+        val firstCell = cell(2, 2).fetchSemanticsNode().boundsInRoot
+        val lastCell = cell(2, 4).fetchSemanticsNode().boundsInRoot
+        compose.onRoot().performTouchInput {
+            down(firstCell.topLeft)
+            moveTo(lastCell.topRight)
+            up()
+        }
+        val borders = (1..3).map { column ->
+            PenMark(GridPoint(1.0, column.toDouble()), GridPoint(1.0, column + 1.0), colour = red)
+        }
+        assertEquals(borders, marks())
+
+        compose.onRoot().performTouchInput { click(Offset(firstCell.right, firstCell.center.y)) }
+        val borderCross = PenMark(GridPoint(1.5, 2.0), shape = PenShape.Cross, colour = red)
+        assertEquals((borders + borderCross).toSet(), marks().toSet())
+        compose.onRoot().performTouchInput { click(Offset(firstCell.right, firstCell.center.y)) }
+        assertEquals(borders, marks())
+
+        for (shape in listOf(PenShape.Cross, PenShape.Circle)) {
+            clickCell(2, 2)
+            val symbol = PenMark(GridPoint(1.5, 1.5), shape = shape, colour = red)
+            assertEquals((borders + symbol).toSet(), marks().toSet())
+        }
+        clickCell(2, 2)
+        assertEquals(borders, marks())
+        val topLeft = cell(1, 1).fetchSemanticsNode().boundsInRoot.topLeft
+        val topRight = cell(1, 4).fetchSemanticsNode().boundsInRoot.topRight
+        compose.onRoot().performTouchInput {
+            down(topLeft + Offset(1f, 1f))
+            moveTo(topRight + Offset(0f, 1f))
+            up()
+        }
+        val outerBorder = (0..3).map { column ->
+            PenMark(GridPoint(0.0, column.toDouble()), GridPoint(0.0, column + 1.0), colour = red)
+        }
+        assertEquals(outerBorder + borders, marks())
+        compose.runOnIdle { assertEquals(false, browsed) }
+        pen.performClick().assertIsOff()
+        assertSelection(2 to 2)
     }
 
     @Test fun smallGridSupportsLastCellInputDraggingAndKeyboardWrap() {
@@ -565,7 +643,7 @@ class BoardSelectionInteractionTest {
         compose.onNodeWithContentDescription("Red, colour 7").performTouchInput { longClick() }
         cell(2, 2).assertIsSelected()
         compose.onNodeWithText("Red colouring").assertExists()
-        compose.onNode(isToggleable() and !hasContentDescription("Select multiple")).performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.onNode(isToggleable() and !hasContentDescription("Select multiple") and !hasContentDescription("Pen tool")).performSemanticsAction(SemanticsActions.OnClick) { it() }
         compose.onNodeWithText("2").performSemanticsAction(SemanticsActions.OnClick) { it() }
         compose.onNodeWithText("Done").performSemanticsAction(SemanticsActions.OnClick) { it() }
         cell(2, 2).assertContentDescriptionEquals("Row 2, column 2, empty, selected")
@@ -588,7 +666,7 @@ class BoardSelectionInteractionTest {
         cell(2, 2).assertContentDescriptionEquals("Row 2, column 2, empty, centre notes 2, colours Blue")
         compose.onNode(hasText("2") and hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.OnClick) { it() }
         cell(2, 2).assertContentDescriptionContains("colours Red, Blue", substring = true)
-        compose.onNode(isToggleable() and !hasContentDescription("Select multiple")).performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.onNode(isToggleable() and !hasContentDescription("Select multiple") and !hasContentDescription("Pen tool")).performSemanticsAction(SemanticsActions.OnClick) { it() }
         cell(2, 2).assertContentDescriptionEquals("Row 2, column 2, empty, centre notes 2, colours Blue")
         compose.onNodeWithText("Done").performSemanticsAction(SemanticsActions.OnClick) { it() }
     }

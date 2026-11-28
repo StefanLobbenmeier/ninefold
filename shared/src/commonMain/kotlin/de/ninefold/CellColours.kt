@@ -3,16 +3,16 @@ package de.ninefold
 import androidx.compose.ui.graphics.Color
 
 /** The nine swatches from SudokuPad's default Colour tool (https://sudokupad.app). */
-internal enum class CellColour(val label: String, val swatch: Color) {
-    LightGrey("Light grey", Color(0xFFE6E6E6)),
-    Grey("Grey", Color(0xFFB0B0B0)),
-    DarkGrey("Dark grey", Color(0xFF505050)),
-    Green("Green", Color(0xFFD1EFA5)),
-    Purple("Purple", Color(0xFFF1B0F6)),
-    Orange("Orange", Color(0xFFF3B48F)),
-    Red("Red", Color(0xFFF39390)),
-    Yellow("Yellow", Color(0xFFFAE799)),
-    Blue("Blue", Color(0xFF8AC1F9));
+internal enum class CellColour(val label: String, val swatch: Color, val penSwatch: Color) {
+    LightGrey("Light grey", Color(0xFFE6E6E6), Color(0xFFD6D6D6)),
+    Grey("Grey", Color(0xFFB0B0B0), Color(0xFF7C7C7C)),
+    DarkGrey("Dark grey", Color(0xFF505050), Color(0xFF202020)),
+    Green("Green", Color(0xFFD1EFA5), Color(0xFF1F8020)),
+    Purple("Purple", Color(0xFFF1B0F6), Color(0xFFC854D3)),
+    Orange("Orange", Color(0xFFF3B48F), Color(0xFFCC7919)),
+    Red("Red", Color(0xFFF39390), Color(0xFFD32F2D)),
+    Yellow("Yellow", Color(0xFFFAE799), Color(0xFFAF9615)),
+    Blue("Blue", Color(0xFF8AC1F9), Color(0xFF2578CA));
 
     val number: Int get() = ordinal + 1
     companion object {

@@ -178,12 +178,15 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
     val letters = letterMode != altHeld
     var keyboardEnabled by remember(puzzle) { mutableStateOf(false) }
     // Keep the text field mounted before a tap so focus can be requested during the gesture.
-    val keyboardArmed = keyboardEnabled && letters
+    val keyboardArmed = keyboardEnabled && letters && mode != InputMode.Colour
     val keyboardFocus = remember { FocusRequester() }
     val softwareKeyboard = LocalSoftwareKeyboardController.current
     val keyboardText = remember(puzzle) { TextFieldState() }
     var temporaryMode by remember { mutableStateOf<InputMode?>(null) }
-    val effectiveMode = temporaryMode ?: mode
+    var penEnabled by remember(puzzle) { mutableStateOf(false) }
+    var penColour by remember(puzzle) { mutableStateOf(CellColour.Green.number) }
+    val penActive = penEnabled && mode == InputMode.Colour
+    val effectiveMode = if (penActive) InputMode.Colour else temporaryMode ?: mode
     var showRules by remember { mutableStateOf(saved?.started != true) }
     var paused by remember(puzzle) { mutableStateOf(false) }
     var started by remember(puzzle) { mutableStateOf(saved?.started ?: false) }
@@ -191,7 +194,12 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
     val clock = remember(puzzle) { GameClock().also { it.restore(repository.elapsed(puzzle)) } }
     val completionResult = remember(puzzle, cells) { puzzle.completionCheck(cells) }
     var markedDone by remember(puzzle) { mutableStateOf(saved?.markedDone == true) }
-    val completed = (markedDone && cells == saved?.cells) || completionResult?.cells?.isEmpty() == true
+    fun matchesSavedProgress() = saved?.cells?.let { previous ->
+        cells.size == previous.size && cells.indices.all { index ->
+            cells[index].copy(penMarks = previous[index].penMarks) == previous[index]
+        }
+    } == true
+    val completed = (markedDone && matchesSavedProgress()) || completionResult?.cells?.isEmpty() == true
     val elapsed = rememberGameElapsed(puzzle, repository, clock, started, completed, paused = paused)
     var completionAcknowledged by remember(puzzle) { mutableStateOf(completed) }
     var showSuccess by remember(puzzle) { mutableStateOf(false) }
@@ -222,7 +230,7 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
     }
 
     fun save() {
-        if (cells != saved?.cells) markedDone = false
+        if (markedDone && !matchesSavedProgress()) markedDone = false
         repository.saveGame(SavedGame(puzzle, cells, started, history, redoStack, automaticColours, fadedOutsideClues, fadedOutsideArrows, markedDone))
         repository.saveElapsed(puzzle, clock.elapsedSeconds())
     }
@@ -256,8 +264,10 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
         clearManualChecks()
         save()
     }
-    fun enter(number: Int?, inputMode: InputMode = mode) = update { next ->
-        applyInput(next, selected, inputMode, number)
+    fun enter(number: Int?, inputMode: InputMode = mode) {
+        if (penActive) {
+            if (number != null && CellColour.fromNumber(number) != null) penColour = number
+        } else update { applyInput(it, selected, inputMode, number) }
     }
     fun undo() { history.lastOrNull()?.let { undoDrag = null; redoStack = listOf(cells) + redoStack; cells = it; history = history.dropLast(1); clearManualChecks(); save() } }
     fun redo() { redoStack.firstOrNull()?.let { undoDrag = null; history = history + listOf(cells); cells = it; redoStack = redoStack.drop(1); clearManualChecks(); save() } }
@@ -288,7 +298,14 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
         val matches = toolSensitiveSelection(cells, position, effectiveMode)
         if (matches.isNotEmpty()) changeSelection(if (additive) selected + matches else matches)
     }
-    fun setMode(next: InputMode) = repository.saveSettings(repository.settings.copy(inputMode = next.name))
+    fun setMode(next: InputMode) {
+        if (next != InputMode.Colour) penEnabled = false
+        repository.saveSettings(repository.settings.copy(inputMode = next.name))
+    }
+    fun togglePen() {
+        if (!penActive && mode != InputMode.Colour) setMode(InputMode.Colour)
+        penEnabled = !penActive
+    }
     fun handleShortcut(shortcut: GameShortcut) {
         when (shortcut) {
             is GameShortcut.Enter -> enter(shortcut.number, shortcut.mode ?: effectiveMode)
@@ -317,6 +334,11 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
 
     val focusRequester = remember { FocusRequester() }
     val boardAvailable = !showRules && !showChecking && !showSuccess && colourSettings == null
+    val penInput = if (penActive && boardAvailable) PenInput(
+        colour = penColour,
+        onTap = { point -> update { togglePenSymbol(it, puzzle.size, point, penColour) } },
+        onStroke = { segments -> update { applyPenStroke(it, puzzle.size, segments) } },
+    ) else null
     val openLetterKeyboard = {
         if (keyboardArmed && boardAvailable && selected.isNotEmpty()) {
             keyboardFocus.requestFocus()
@@ -334,11 +356,11 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
         if (puzzleUsesLetters) puzzleLetterMode = !puzzleLetterMode
         else repository.saveSettings(repository.settings.copy(letters = !repository.settings.letters))
     }
-    val textFieldActive = keyboardEnabled && (letterMode || letters) && boardAvailable
+    val textFieldActive = keyboardEnabled && mode != InputMode.Colour && (letterMode || letters) && boardAvailable
     LaunchedEffect(textFieldActive, selected.isNotEmpty()) {
         if (!textFieldActive || selected.isEmpty()) {
             keyboardText.clearText()
-            if (keyboardEnabled && boardAvailable && (selected.isEmpty() || !letters)) {
+            if (keyboardEnabled && boardAvailable && (selected.isEmpty() || !letters || mode == InputMode.Colour)) {
                 focusRequester.requestFocus()
                 softwareKeyboard?.hide()
             }
@@ -395,7 +417,7 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
             }
         }
         false
-    }.focusable().edgeSwipeBack { back() }.background(Paper)) {
+    }.focusable().edgeSwipeBack(respectConsumedPress = penActive) { back() }.background(Paper)) {
         val compact = maxWidth <= maxHeight - 52.dp
         val landscapePhone = !compact && maxHeight < 600.dp
         if (textFieldActive) {
@@ -428,16 +450,16 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
                     modifier = Modifier.fillMaxSize(),
                     onInputBounds = { inputBounds = it },
                     board = {
-                        SudokuBoard(puzzle, cells, selected, checkResult.cells, automaticColours = automaticColours, fadedOutsideClues = fadedOutsideClues, onToggleOutsideClue = ::toggleOutsideClue, fadedOutsideArrows = fadedOutsideArrows, onToggleOutsideArrow = ::toggleOutsideArrow, invalidPencilMarks = checkResult.pencilMarks, modifier = Modifier.fillMaxSize(), additiveSelection = multiSelect, onDragSelection = { if (colourSettings == null) changeSelection(it) }, onDragStep = ::clearDragPencilmarks, onToolSelect = ::smartSelect, onTap = openLetterKeyboard, onSelect = ::select)
+                        SudokuBoard(puzzle, cells, selected, checkResult.cells, automaticColours = automaticColours, fadedOutsideClues = fadedOutsideClues, onToggleOutsideClue = ::toggleOutsideClue, fadedOutsideArrows = fadedOutsideArrows, onToggleOutsideArrow = ::toggleOutsideArrow, invalidPencilMarks = checkResult.pencilMarks, modifier = Modifier.fillMaxSize(), additiveSelection = multiSelect, onDragSelection = { if (colourSettings == null) changeSelection(it) }, onDragStep = ::clearDragPencilmarks, onToolSelect = ::smartSelect, onTap = openLetterKeyboard, penInput = penInput, onSelect = ::select)
                     },
                 ) {
-                    Controls(puzzle.size, effectiveMode, letters, ::toggleLetters, keyboardEnabled, ::toggleKeyboard, digitCounts, ::setMode, { enter(it, effectiveMode) }, history.isNotEmpty(), redoStack.isNotEmpty(), ::undo, ::redo, checkRules || checkSolution, ::checkNow, onColourSettings = { colourSettings = it }, automaticColours = automaticColours, multiple = multiSelect, onMultiple = { setMultiple(!multiSelect) }, onRules = { showRules = true }, onChecking = { showChecking = true }, compact = true)
+                    Controls(puzzle.size, effectiveMode, letters, ::toggleLetters, keyboardEnabled, ::toggleKeyboard, penActive, penColour, ::togglePen, digitCounts, ::setMode, { enter(it, effectiveMode) }, history.isNotEmpty(), redoStack.isNotEmpty(), ::undo, ::redo, checkRules || checkSolution, ::checkNow, onColourSettings = { colourSettings = it }, automaticColours = automaticColours, multiple = multiSelect, onMultiple = { setMultiple(!multiSelect) }, onRules = { showRules = true }, onChecking = { showChecking = true }, compact = true)
                 }
             } else {
                 DesktopPlayerLayout(
                     modifier = Modifier.fillMaxSize(),
                     board = {
-                        SudokuBoard(puzzle, cells, selected, checkResult.cells, automaticColours = automaticColours, fadedOutsideClues = fadedOutsideClues, onToggleOutsideClue = ::toggleOutsideClue, fadedOutsideArrows = fadedOutsideArrows, onToggleOutsideArrow = ::toggleOutsideArrow, invalidPencilMarks = checkResult.pencilMarks, modifier = Modifier.fillMaxSize(), additiveSelection = multiSelect, onDragSelection = { if (colourSettings == null) changeSelection(it) }, onDragStep = ::clearDragPencilmarks, onToolSelect = ::smartSelect, onTap = openLetterKeyboard, onSelect = ::select)
+                        SudokuBoard(puzzle, cells, selected, checkResult.cells, automaticColours = automaticColours, fadedOutsideClues = fadedOutsideClues, onToggleOutsideClue = ::toggleOutsideClue, fadedOutsideArrows = fadedOutsideArrows, onToggleOutsideArrow = ::toggleOutsideArrow, invalidPencilMarks = checkResult.pencilMarks, modifier = Modifier.fillMaxSize(), additiveSelection = multiSelect, onDragSelection = { if (colourSettings == null) changeSelection(it) }, onDragStep = ::clearDragPencilmarks, onToolSelect = ::smartSelect, onTap = openLetterKeyboard, penInput = penInput, onSelect = ::select)
                     },
                 ) {
                     DesktopPlayerSidebar(
@@ -454,7 +476,7 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
                             // Reduce the panel height while keeping the small mode labels readable.
                             val inputFontScale = if (landscapePhone) 1f else 0.8f
                             CompositionLocalProvider(LocalDensity provides Density(density.density * inputScale, density.fontScale * inputFontScale / inputScale)) {
-                                SideCard("PLAY") { Controls(puzzle.size, effectiveMode, letters, ::toggleLetters, keyboardEnabled, ::toggleKeyboard, digitCounts, ::setMode, { enter(it, effectiveMode) }, history.isNotEmpty(), redoStack.isNotEmpty(), ::undo, ::redo, checkRules || checkSolution, ::checkNow, onColourSettings = { colourSettings = it }, automaticColours = automaticColours, multiple = multiSelect, onMultiple = { setMultiple(!multiSelect) }, onRules = { showRules = true }, onChecking = { showChecking = true }, compact = landscapePhone) }
+                                SideCard("PLAY") { Controls(puzzle.size, effectiveMode, letters, ::toggleLetters, keyboardEnabled, ::toggleKeyboard, penActive, penColour, ::togglePen, digitCounts, ::setMode, { enter(it, effectiveMode) }, history.isNotEmpty(), redoStack.isNotEmpty(), ::undo, ::redo, checkRules || checkSolution, ::checkNow, onColourSettings = { colourSettings = it }, automaticColours = automaticColours, multiple = multiSelect, onMultiple = { setMultiple(!multiSelect) }, onRules = { showRules = true }, onChecking = { showChecking = true }, compact = landscapePhone) }
                             }
                         },
                     )
@@ -659,7 +681,8 @@ private fun CompletionDialog(puzzle: Puzzle, elapsed: Long, onViewPuzzle: () -> 
 }
 
 @Composable
-internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<CellPosition>, conflicts: Set<Int>, uncertain: Set<Int> = emptySet(), invalidPencilMarks: Map<Int, Set<Int>> = emptyMap(), modifier: Modifier = Modifier, additiveSelection: Boolean = false, onDragSelection: ((Set<CellPosition>) -> Unit)? = null, onDragStep: ((BoardDragStep) -> Unit)? = null, onToolSelect: ((CellPosition, Boolean) -> Unit)? = null, automaticColours: Map<Int, AutomaticColourRule> = emptyMap(), interactive: Boolean = true, fadedOutsideClues: Set<PuzzleOverlay> = emptySet(), onToggleOutsideClue: ((PuzzleOverlay) -> Unit)? = null, fadedOutsideArrows: Set<PuzzleArrow> = emptySet(), onToggleOutsideArrow: ((PuzzleArrow) -> Unit)? = null, onTap: () -> Unit = {}, onSelect: (CellPosition) -> Unit) {
+internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<CellPosition>, conflicts: Set<Int>, uncertain: Set<Int> = emptySet(), invalidPencilMarks: Map<Int, Set<Int>> = emptyMap(), modifier: Modifier = Modifier, additiveSelection: Boolean = false, onDragSelection: ((Set<CellPosition>) -> Unit)? = null, onDragStep: ((BoardDragStep) -> Unit)? = null, onToolSelect: ((CellPosition, Boolean) -> Unit)? = null, automaticColours: Map<Int, AutomaticColourRule> = emptyMap(), interactive: Boolean = true, fadedOutsideClues: Set<PuzzleOverlay> = emptySet(), onToggleOutsideClue: ((PuzzleOverlay) -> Unit)? = null, fadedOutsideArrows: Set<PuzzleArrow> = emptySet(), onToggleOutsideArrow: ((PuzzleArrow) -> Unit)? = null, onTap: () -> Unit = {}, penInput: PenInput? = null, onSelect: (CellPosition) -> Unit) {
+    val visibleSelection = if (penInput == null) selected else emptySet()
     val currentSelection by rememberUpdatedState(selected)
     val currentDragSelection by rememberUpdatedState(onDragSelection)
     val currentDragStep by rememberUpdatedState(onDragStep)
@@ -708,7 +731,7 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
             GridLines(puzzle, inset, boxGap, hiddenDots = hiddenDots)
             PuzzleGraphics(puzzle, inset, boxGap, measurer, hiddenOverlays = revealedMarks + hiddenDots, fadedOutsideClues = fadedOutsideClues, fadedOutsideArrows = fadedOutsideArrows)
             Box(Modifier.fillMaxSize().padding(inset).then(
-                if (!interactive || onDragSelection == null) Modifier else Modifier.pointerInput(puzzle) {
+                if (!interactive || onDragSelection == null || penInput != null) Modifier else Modifier.pointerInput(puzzle) {
                     var lastTapPosition: CellPosition? = null
                     var lastTapTime = Long.MIN_VALUE
                     awaitEachGesture {
@@ -775,14 +798,17 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
                 }
             )) {
                 BoardCells(puzzle, boxGap) { repeat(puzzle.size) { row -> repeat(puzzle.size) { column ->
-            val position = CellPosition(row, column); val cell = cells[position.index(puzzle.size)]; val isSelected = position in selected
+            val position = CellPosition(row, column); val cell = cells[position.index(puzzle.size)]; val isSelected = position in visibleSelection
             val colours = cell.displayColours(automaticColours)
-            val same = cell.value != null && selected.any { cells[it.index(puzzle.size)].value == cell.value }
+            val same = cell.value != null && visibleSelection.any { cells[it.index(puzzle.size)].value == cell.value }
             val selectionBackground = Color.LightGray.copy(alpha = .3f)
             val background = when { isSelected -> selectionBackground; position.index(puzzle.size) in conflicts -> Color(0xEFFFF1EC); position.index(puzzle.size) in uncertain -> Color(0xEFFFEDBD); same -> selectionBackground.copy(alpha = selectionBackground.alpha * .5f); else -> Color.Transparent }.let { if (colours.isNotEmpty()) it.copy(alpha = minOf(it.alpha, .18f)) else it }
             val textBackdrop = Color.Transparent
             val fogged = puzzle.fogLights != null && position !in litCells
-            Box(Modifier.fillMaxSize().semantics { this.selected = isSelected; contentDescription = "Row ${row + 1}, column ${column + 1}, ${cell.value?.symbolText() ?: "empty"}${if (isSelected) ", selected" else ""}${if (cell.cornerNotes.isNotEmpty()) ", corner notes ${cell.cornerNotes.sorted().joinToString { it.symbolText() }}" else ""}${if (cell.centreNotes.isNotEmpty()) ", centre notes ${cell.centreNotes.sorted().joinToString { it.symbolText() }}" else ""}${if (colours.isNotEmpty()) ", colours ${colours.sorted().mapNotNull(CellColour::fromNumber).joinToString { it.label }}" else ""}${if (position.index(puzzle.size) in uncertain) ", uncertain reading" else ""}" }.then(if (interactive) Modifier.clickable { onSelect(position); onTap() } else Modifier), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().semantics { this.selected = isSelected; contentDescription = "Row ${row + 1}, column ${column + 1}, ${cell.value?.symbolText() ?: "empty"}${if (isSelected) ", selected" else ""}${if (cell.cornerNotes.isNotEmpty()) ", corner notes ${cell.cornerNotes.sorted().joinToString { it.symbolText() }}" else ""}${if (cell.centreNotes.isNotEmpty()) ", centre notes ${cell.centreNotes.sorted().joinToString { it.symbolText() }}" else ""}${if (colours.isNotEmpty()) ", colours ${colours.sorted().mapNotNull(CellColour::fromNumber).joinToString { it.label }}" else ""}${if (position.index(puzzle.size) in uncertain) ", uncertain reading" else ""}" }.then(if (interactive) Modifier.clickable {
+                if (penInput != null) penInput.onTap(GridPoint(row + .5, column + .5))
+                else { onSelect(position); onTap() }
+            } else Modifier), contentAlignment = Alignment.Center) {
                 if (fogged) Canvas(Modifier.matchParentSize()) {
                     drawRect(Color(0xFFB4B7B5))
                     drawCellColours(colours)
@@ -798,7 +824,7 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
                 if (isSelected) Canvas(Modifier.matchParentSize()) {
                     val width = 2.dp.toPx()
                     // Paint inside exposed edges so neighboring cells share one continuous outline.
-                    selectionBorders(position, selected).forEach { edge ->
+                    selectionBorders(position, visibleSelection).forEach { edge ->
                         when (edge) {
                             SelectionBorder.Top -> drawRect(Moss, size = Size(size.width, width))
                             SelectionBorder.Right -> drawRect(Moss, Offset(size.width - width, 0f), Size(width, size.height))
@@ -875,6 +901,7 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
                 drawRect(Ink, Offset(-width / 2, -width / 2),
                     Size(size.width + width, size.height + width), style = Stroke(width))
             }
+            PenLayer(puzzle.size, cells, inset, boxGap, penInput.takeIf { interactive })
         }
     }
 }
@@ -1116,7 +1143,7 @@ private fun SideCard(label: String, content: @Composable ColumnScope.() -> Unit)
 }
 
 @Composable
-private fun Controls(gridSize: Int, mode: InputMode, letters: Boolean, onLetters: () -> Unit, keyboardEnabled: Boolean, onKeyboard: () -> Unit, digitCounts: Map<Int, Int>, onMode: (InputMode) -> Unit, onNumber: (Int?) -> Unit, canUndo: Boolean, canRedo: Boolean, onUndo: () -> Unit, onRedo: () -> Unit, canCheck: Boolean, onCheck: () -> Unit, onColourSettings: (CellColour) -> Unit, automaticColours: Map<Int, AutomaticColourRule>, multiple: Boolean, onMultiple: () -> Unit, onRules: () -> Unit, onChecking: () -> Unit, compact: Boolean = false) {
+private fun Controls(gridSize: Int, mode: InputMode, letters: Boolean, onLetters: () -> Unit, keyboardEnabled: Boolean, onKeyboard: () -> Unit, penActive: Boolean, penColour: Int, onPen: () -> Unit, digitCounts: Map<Int, Int>, onMode: (InputMode) -> Unit, onNumber: (Int?) -> Unit, canUndo: Boolean, canRedo: Boolean, onUndo: () -> Unit, onRedo: () -> Unit, canCheck: Boolean, onCheck: () -> Unit, onColourSettings: (CellColour) -> Unit, automaticColours: Map<Int, AutomaticColourRule>, multiple: Boolean, onMultiple: () -> Unit, onRules: () -> Unit, onChecking: () -> Unit, compact: Boolean = false) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (compact) Column(Modifier.width(48.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             CompactAction("Undo", Glyph.Undo, onUndo, canUndo)
@@ -1132,13 +1159,17 @@ private fun Controls(gridSize: Int, mode: InputMode, letters: Boolean, onLetters
                             val colour = if (mode == InputMode.Colour) CellColour.fromNumber(number) else null
                             val buttonModifier = Modifier.weight(1f).height(if (compact) 48.dp else 52.dp)
                             if (colour != null) Surface(
-                                modifier = buttonModifier.semantics { contentDescription = "${colour.label}, colour $number" }
-                                    .combinedClickable(onClick = { onNumber(number) }, onLongClickLabel = "Automatic colouring settings", onLongClick = { onColourSettings(colour) }),
+                                modifier = buttonModifier.semantics {
+                                    contentDescription = "${colour.label}, colour $number"
+                                    if (penActive) selected = number == penColour
+                                }.then(if (penActive) Modifier.clickable { onNumber(number) }
+                                    else Modifier.combinedClickable(onClick = { onNumber(number) }, onLongClickLabel = "Automatic colouring settings", onLongClick = { onColourSettings(colour) })),
                                 shape = RoundedCornerShape(10.dp), color = Color.Transparent,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFD3D6CD)),
+                                border = if (penActive && number == penColour) androidx.compose.foundation.BorderStroke(2.dp, Moss)
+                                    else androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFD3D6CD)),
                             ) {
-                                Box(Modifier.fillMaxSize().padding(7.dp).clip(RoundedCornerShape(5.dp)).background(colour.swatch), contentAlignment = Alignment.Center) {
-                                    automaticColours[number]?.takeIf { it.enabled }?.let { rule ->
+                                Box(Modifier.fillMaxSize().padding(7.dp).clip(RoundedCornerShape(5.dp)).background(if (penActive) colour.penSwatch else colour.swatch), contentAlignment = Alignment.Center) {
+                                    automaticColours[number]?.takeIf { !penActive && it.enabled }?.let { rule ->
                                         Text(rule.numbers.sorted().joinToString(""), color = if (colour == CellColour.DarkGrey) Color.White else Ink, fontWeight = FontWeight.Bold, fontSize = if (rule.numbers.size > 5) 10.sp else 12.sp)
                                     }
                                 }
@@ -1161,13 +1192,13 @@ private fun Controls(gridSize: Int, mode: InputMode, letters: Boolean, onLetters
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (compact) {
                     FilledTonalButton(onLetters, Modifier.weight(1f).height(48.dp).semantics { contentDescription = "Switch numbers and letters" }, shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(0.dp)) { Text(if (letters) "A–Z" else "1–$gridSize") }
-                    KeyboardOrZero(letters, keyboardEnabled, onKeyboard, mode != InputMode.Colour, { onNumber(0) }, Modifier.weight(1f).height(48.dp), RoundedCornerShape(12.dp))
-                    FilledTonalIconButton({ onNumber(null) }, Modifier.weight(1f).height(48.dp).semantics { contentDescription = if (mode == InputMode.Colour) "Erase colours" else "Erase" }, shape = RoundedCornerShape(12.dp)) { AppIcon(Glyph.Erase) }
+                    KeypadTool(letters, keyboardEnabled, onKeyboard, mode == InputMode.Colour, penActive, onPen, { onNumber(0) }, Modifier.weight(1f).height(48.dp), RoundedCornerShape(12.dp))
+                    FilledTonalIconButton({ onNumber(null) }, Modifier.weight(1f).height(48.dp).semantics { contentDescription = if (mode == InputMode.Colour) "Erase colours" else "Erase" }, enabled = !penActive, shape = RoundedCornerShape(12.dp)) { AppIcon(Glyph.Erase) }
                 } else {
                     FilledTonalIconToggleButton(multiple, { onMultiple() }, Modifier.weight(1f).height(52.dp).semantics { contentDescription = "Select multiple" }, shape = RoundedCornerShape(10.dp)) { AppIcon(Glyph.Multiple) }
                     IconButton(onUndo, Modifier.weight(1f).height(52.dp).semantics { contentDescription = "Undo" }, enabled = canUndo) { AppIcon(Glyph.Undo) }
-                    KeyboardOrZero(letters, keyboardEnabled, onKeyboard, mode != InputMode.Colour, { onNumber(0) }, Modifier.weight(1f).height(52.dp), RoundedCornerShape(10.dp))
-                    IconButton({ onNumber(null) }, Modifier.weight(1f).height(52.dp).semantics { contentDescription = if (mode == InputMode.Colour) "Erase colours" else "Erase" }) { AppIcon(Glyph.Erase) }
+                    KeypadTool(letters, keyboardEnabled, onKeyboard, mode == InputMode.Colour, penActive, onPen, { onNumber(0) }, Modifier.weight(1f).height(52.dp), RoundedCornerShape(10.dp))
+                    IconButton({ onNumber(null) }, Modifier.weight(1f).height(52.dp).semantics { contentDescription = if (mode == InputMode.Colour) "Erase colours" else "Erase" }, enabled = !penActive) { AppIcon(Glyph.Erase) }
                 }
             }
         }
@@ -1197,16 +1228,25 @@ private fun Controls(gridSize: Int, mode: InputMode, letters: Boolean, onLetters
 }
 
 @Composable
-private fun KeyboardOrZero(
+private fun KeypadTool(
     letters: Boolean,
     keyboardEnabled: Boolean,
     onKeyboard: () -> Unit,
-    zeroEnabled: Boolean,
+    colourMode: Boolean,
+    penActive: Boolean,
+    onPen: () -> Unit,
     onZero: () -> Unit,
     modifier: Modifier,
     shape: RoundedCornerShape,
 ) {
-    if (letters) {
+    if (colourMode) {
+        FilledTonalIconToggleButton(
+            checked = penActive,
+            onCheckedChange = { onPen() },
+            modifier = modifier.semantics { contentDescription = "Pen tool" },
+            shape = shape,
+        ) { AppIcon(Glyph.Pen) }
+    } else if (letters) {
         FilledTonalIconToggleButton(
             checked = keyboardEnabled,
             onCheckedChange = { onKeyboard() },
@@ -1214,7 +1254,7 @@ private fun KeyboardOrZero(
             shape = shape,
         ) { AppIcon(Glyph.Keyboard) }
     } else {
-        FilledTonalButton(onZero, modifier, enabled = zeroEnabled, shape = shape, contentPadding = PaddingValues(0.dp)) {
+        FilledTonalButton(onZero, modifier, shape = shape, contentPadding = PaddingValues(0.dp)) {
             Text("0", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         }
     }
