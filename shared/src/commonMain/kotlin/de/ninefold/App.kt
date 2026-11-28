@@ -730,6 +730,33 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
             // Grid is the background for all constraint artwork, regardless of clue type.
             GridLines(puzzle, inset, boxGap, hiddenDots = hiddenDots)
             PuzzleGraphics(puzzle, inset, boxGap, measurer, hiddenOverlays = revealedMarks + hiddenDots, fadedOutsideClues = fadedOutsideClues, fadedOutsideArrows = fadedOutsideArrows)
+            val activePen = penInput.takeIf { interactive }
+            var penPreview by remember(puzzle.size, activePen != null) { mutableStateOf(emptyList<PenMark>()) }
+            BoardCells(puzzle, boxGap, Modifier.fillMaxSize().padding(inset)) {
+                cells.forEachIndexed { index, cell ->
+                    val position = CellPosition(index / puzzle.size, index % puzzle.size)
+                    val colours = cell.displayColours(automaticColours)
+                    val selectionBackground = Color.LightGray.copy(alpha = .3f)
+                    val background = when {
+                        position in visibleSelection -> selectionBackground
+                        index in conflicts -> Color(0xEFFFF1EC)
+                        index in uncertain -> Color(0xEFFFEDBD)
+                        cell.value != null && visibleSelection.any { cells[it.index(puzzle.size)].value == cell.value } ->
+                            selectionBackground.copy(alpha = selectionBackground.alpha * .5f)
+                        else -> Color.Transparent
+                    }.let { if (colours.isNotEmpty()) it.copy(alpha = minOf(it.alpha, .18f)) else it }
+                    Canvas(Modifier.fillMaxSize()) {
+                        if (puzzle.fogLights != null && position !in litCells) {
+                            drawRect(Color(0xFFB4B7B5))
+                            drawCellColours(colours)
+                        }
+                        drawRect(background)
+                    }
+                }
+            }
+            // Fog covers artwork, but its hidden cells still need visible boundaries.
+            if (puzzle.fogLights != null) GridLines(puzzle, inset, boxGap, litCells, hiddenDots)
+            PenLayer(puzzle.size, cells, inset, boxGap, penPreview)
             Box(Modifier.fillMaxSize().padding(inset).then(
                 if (!interactive || onDragSelection == null || penInput != null) Modifier else Modifier.pointerInput(puzzle) {
                     var lastTapPosition: CellPosition? = null
@@ -800,20 +827,12 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
                 BoardCells(puzzle, boxGap) { repeat(puzzle.size) { row -> repeat(puzzle.size) { column ->
             val position = CellPosition(row, column); val cell = cells[position.index(puzzle.size)]; val isSelected = position in visibleSelection
             val colours = cell.displayColours(automaticColours)
-            val same = cell.value != null && visibleSelection.any { cells[it.index(puzzle.size)].value == cell.value }
-            val selectionBackground = Color.LightGray.copy(alpha = .3f)
-            val background = when { isSelected -> selectionBackground; position.index(puzzle.size) in conflicts -> Color(0xEFFFF1EC); position.index(puzzle.size) in uncertain -> Color(0xEFFFEDBD); same -> selectionBackground.copy(alpha = selectionBackground.alpha * .5f); else -> Color.Transparent }.let { if (colours.isNotEmpty()) it.copy(alpha = minOf(it.alpha, .18f)) else it }
             val textBackdrop = Color.Transparent
             val fogged = puzzle.fogLights != null && position !in litCells
             Box(Modifier.fillMaxSize().semantics { this.selected = isSelected; contentDescription = "Row ${row + 1}, column ${column + 1}, ${cell.value?.symbolText() ?: "empty"}${if (isSelected) ", selected" else ""}${if (cell.cornerNotes.isNotEmpty()) ", corner notes ${cell.cornerNotes.sorted().joinToString { it.symbolText() }}" else ""}${if (cell.centreNotes.isNotEmpty()) ", centre notes ${cell.centreNotes.sorted().joinToString { it.symbolText() }}" else ""}${if (colours.isNotEmpty()) ", colours ${colours.sorted().mapNotNull(CellColour::fromNumber).joinToString { it.label }}" else ""}${if (position.index(puzzle.size) in uncertain) ", uncertain reading" else ""}" }.then(if (interactive) Modifier.clickable {
                 if (penInput != null) penInput.onTap(GridPoint(row + .5, column + .5))
                 else { onSelect(position); onTap() }
             } else Modifier), contentAlignment = Alignment.Center) {
-                if (fogged) Canvas(Modifier.matchParentSize()) {
-                    drawRect(Color(0xFFB4B7B5))
-                    drawCellColours(colours)
-                }
-                Box(Modifier.matchParentSize().background(background))
                 when {
                     cell.value != null && (!cell.given || !fogged) -> Text(cell.value.symbolText(), modifier = Modifier.background(textBackdrop), fontSize = digitSize, fontWeight = if (cell.given) FontWeight.Black else FontWeight.Medium, color = if (position.index(puzzle.size) in conflicts) ErrorRed else if (cell.given) Ink else Moss)
                     cell.value == null -> {
@@ -859,8 +878,6 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
                     }
                 } } }
             }
-            // Fog covers artwork, but its hidden cells still need visible boundaries.
-            if (puzzle.fogLights != null) GridLines(puzzle, inset, boxGap, litCells, hiddenDots)
             // Text clues can have zero-width artwork; include the glyphs in their tap targets.
             if (interactive && onToggleOutsideClue != null) {
                 val extent = with(density) { (boardWidth - inset * 2).toPx() }
@@ -901,7 +918,10 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
                 drawRect(Ink, Offset(-width / 2, -width / 2),
                     Size(size.width + width, size.height + width), style = Stroke(width))
             }
-            PenLayer(puzzle.size, cells, inset, boxGap, penInput.takeIf { interactive })
+            if (activePen != null) {
+                Box(Modifier.fillMaxSize().padding(inset)
+                    .then(penGesture(puzzle.size, boxGap, activePen) { penPreview = it }))
+            }
         }
     }
 }
@@ -961,8 +981,8 @@ private fun GridLines(
 
 /** Use the same rounded cell edges for layout, grid lines, and cage dashes. */
 @Composable
-private fun BoardCells(puzzle: Puzzle, boxGap: Dp, content: @Composable () -> Unit) {
-    Layout(content, Modifier.fillMaxSize()) { children, constraints ->
+private fun BoardCells(puzzle: Puzzle, boxGap: Dp, modifier: Modifier = Modifier.fillMaxSize(), content: @Composable () -> Unit) {
+    Layout(content, modifier) { children, constraints ->
         val x = BoardAxis(constraints.maxWidth.toFloat(), boxGap.toPx(), puzzle.size)
         val y = BoardAxis(constraints.maxHeight.toFloat(), boxGap.toPx(), puzzle.size)
         val placements = children.mapIndexed { index, child ->

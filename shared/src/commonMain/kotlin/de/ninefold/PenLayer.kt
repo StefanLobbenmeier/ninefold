@@ -7,10 +7,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -27,13 +25,18 @@ internal class PenInput(
 )
 
 @Composable
-internal fun PenLayer(gridSize: Int, cells: List<CellState>, inset: Dp, boxGap: Dp, input: PenInput?) {
+internal fun penGesture(
+    gridSize: Int,
+    boxGap: Dp,
+    input: PenInput,
+    onPreview: (List<PenMark>) -> Unit,
+): Modifier {
     val currentInput by rememberUpdatedState(input)
-    var preview by remember(gridSize, input != null) { mutableStateOf(emptyList<PenMark>()) }
-    val gesture = if (input == null) Modifier else Modifier.pointerInput(gridSize, boxGap) {
+    val currentPreview by rememberUpdatedState(onPreview)
+    return Modifier.pointerInput(gridSize, boxGap) {
         awaitEachGesture {
             val down = awaitFirstDown(pass = PointerEventPass.Initial)
-            val pen = currentInput ?: return@awaitEachGesture
+            val pen = currentInput
             val x = BoardAxis(size.width.toFloat(), boxGap.toPx(), gridSize)
             val y = BoardAxis(size.height.toFloat(), boxGap.toPx(), gridSize)
             if (x.cellSize <= 0f || y.cellSize <= 0f) return@awaitEachGesture
@@ -45,6 +48,7 @@ internal fun PenLayer(gridSize: Int, cells: List<CellState>, inset: Dp, boxGap: 
             val stroke = PenStroke(start, gridSize, pen.colour)
             val tapSlop = minOf(viewConfiguration.touchSlop, x.cellSize * .25f)
             var dragged = false
+            var preview = emptyList<PenMark>()
             down.consume()
             try {
                 do {
@@ -55,23 +59,28 @@ internal fun PenLayer(gridSize: Int, cells: List<CellState>, inset: Dp, boxGap: 
                     if (dragged) {
                         stroke.extend(gridPoint(change.position))
                         preview = stroke.segments()
+                        currentPreview(preview)
                     }
                     change.consume()
                     if (!change.pressed) {
-                        if (dragged) currentInput?.onStroke?.invoke(preview)
-                        else currentInput?.onTap?.invoke(start)
+                        if (dragged) currentInput.onStroke(preview)
+                        else currentInput.onTap(start)
                     }
                 } while (change.pressed)
             } finally {
-                preview = emptyList()
+                currentPreview(emptyList())
             }
         }
     }
+}
+
+@Composable
+internal fun PenLayer(gridSize: Int, cells: List<CellState>, inset: Dp, boxGap: Dp, preview: List<PenMark>) {
     val marks = remember(cells, preview, gridSize) {
         applyPenStroke(cells, gridSize, preview).flatMap { it.penMarks }
     }
-    if (input == null && marks.isEmpty()) return
-    Canvas(Modifier.fillMaxSize().padding(inset).then(gesture)) {
+    if (marks.isEmpty()) return
+    Canvas(Modifier.fillMaxSize().padding(inset)) {
         val x = BoardAxis(size.width, boxGap.toPx(), gridSize)
         val y = BoardAxis(size.height, boxGap.toPx(), gridSize)
         fun position(point: GridPoint) = Offset(x.at(point.column), y.at(point.row))
