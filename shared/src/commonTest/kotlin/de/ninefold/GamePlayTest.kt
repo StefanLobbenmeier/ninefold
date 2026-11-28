@@ -71,14 +71,44 @@ class GamePlayTest {
         assertFalse(puzzle.copy(solution = null).isComplete(List(81) { CellState(value = 1) }))
     }
 
-    @Test fun completionChecksSupportedRulesEvenWhenTheSolutionMatches() {
+    @Test fun completionIgnoresCageSumsContradictedByTheSolution() {
         val solved = SudokuFixtures.classic.solution!!.map { CellState(value = it.digitToInt()) }
         val puzzle = SudokuFixtures.classic.copy(
             cages = listOf(KillerCage(3, setOf(CellPosition(0, 0), CellPosition(0, 1)))),
         )
-        assertFalse(puzzle.isComplete(solved))
-        assertTrue(puzzle.completionCheck(solved)!!.cells.containsAll(setOf(0, 1)))
-        assertEquals(null, puzzle.completionCheck(solved.toMutableList().also { it[80] = CellState() }))
+        assertTrue(puzzle.isComplete(solved))
+        assertEquals(setOf(0, 1), checkSudokuRules(puzzle.copy(solution = null), solved).cells)
+        assertNull(puzzle.completionCheck(solved.toMutableList().also { it[80] = CellState() }))
+    }
+
+    @Test fun aContradictedLineIsDisabledAsAWholeWhileOtherLinesStillApply() {
+        val solution = SudokuFixtures.classic.solution!!
+        val puzzle = SudokuFixtures.empty.copy(solution = solution, lines = listOf(
+            PuzzleLine(listOf(GridPoint(.5, 1.5), GridPoint(.5, 0.5), GridPoint(.5, 2.5)), rule = LineRule.SlowThermometer),
+            PuzzleLine(listOf(GridPoint(.5, 3.5), GridPoint(.5, 4.5)), rule = LineRule.SlowThermometer),
+        ))
+        val solved = solution.map { CellState(value = it.digitToInt()) }
+        assertTrue(puzzle.isComplete(solved))
+        assertTrue(checkSudokuRules(puzzle.copy(solution = null), solved).cells.isNotEmpty())
+
+        val attempt = puzzle.startingCells().toMutableList().also {
+            it[1] = CellState(8)
+            it[0] = CellState(5)
+            it[3] = CellState(2)
+            it[4] = CellState(1)
+        }
+        assertEquals(setOf(3, 4), checkSudokuRules(puzzle, attempt).cells)
+        assertEquals(setOf(0, 1, 3, 4), checkSudokuRules(puzzle.copy(solution = ".".repeat(81)), attempt).cells)
+    }
+
+    @Test fun aVariantSolutionCanDisableBasicRulesAndUseZero() {
+        val puzzle = SudokuFixtures.empty.copy(solution = "012345678".repeat(9))
+        val solved = puzzle.solution!!.map { CellState(it.digitToInt()) }
+        assertTrue(puzzle.isComplete(solved))
+
+        val wrong = solved.toMutableList().also { it[1] = CellState(2) }
+        assertEquals(setOf(1, 2), checkSudokuRules(puzzle, wrong, includeSpecialRules = false).cells)
+        assertFalse(puzzle.isComplete(wrong))
     }
 
     @Test fun multiCellNotesStayConsistentAndPreserveDigits() {

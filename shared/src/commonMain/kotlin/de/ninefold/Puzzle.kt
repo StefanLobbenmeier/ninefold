@@ -119,6 +119,16 @@ data class Puzzle(
             solution.orEmpty().any { it.letterSymbolOrNull() != null } ||
             initialValues.values.any { it in 10..35 }
 
+    internal val solutionSymbols: List<Int>? by lazy {
+        solution?.takeIf { it.length == cellCount }?.mapNotNull { it.cellSymbolOrNull() }
+            ?.takeIf { it.size == cellCount }
+    }
+    private val basicSudokuRules by lazy { buildSudokuRules(includeSpecialRules = false) }
+    private val allSudokuRules by lazy { buildSudokuRules(includeSpecialRules = true) }
+
+    internal fun sudokuRules(includeSpecialRules: Boolean = true): List<SudokuRule> =
+        if (includeSpecialRules) allSudokuRules else basicSudokuRules
+
     fun startingCells(): List<CellState> = givens.mapIndexed { index, char ->
         val value = char.cellSymbolOrNull()
         CellState(value = value ?: initialValues[index]?.takeIf { it in 0..35 }, given = value != null)

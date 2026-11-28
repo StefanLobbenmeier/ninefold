@@ -6,7 +6,7 @@ import kotlin.math.abs
 private fun thermometerRises(
     path: List<CellPosition>,
     rule: LineRule,
-    regions: List<Set<CellPosition>>,
+    shareDistinctGroup: (CellPosition, CellPosition) -> Boolean,
 ): List<Int> {
     if (rule == LineRule.Thermometer) return path.indices.toList()
     val rises = MutableList(path.size) { 0 }
@@ -15,8 +15,7 @@ private fun thermometerRises(
         rises[end] = rises[end - 1]
         for (start in 0 until end) {
             val source = path[start]
-            if (source != target && (source.row == target.row || source.column == target.column ||
-                    regions.any { source in it && target in it })) {
+            if (source != target && shareDistinctGroup(source, target)) {
                 rises[end] = maxOf(rises[end], rises[start] + 1)
             }
         }
@@ -141,38 +140,61 @@ private fun numericGroup(
     if (invalid(values)) values.indices.filter { values[it] != null } else emptyList()
 }
 
-internal fun Puzzle.sudokuRules(includeSpecialRules: Boolean = true): List<SudokuRule> = buildList {
-    val gridSize = this@sudokuRules.size
+internal fun Puzzle.buildSudokuRules(includeSpecialRules: Boolean): List<SudokuRule> = buildList {
+    val gridSize = this@buildSudokuRules.size
     val regions = regionCells()
-    val standardRegions = if (this@sudokuRules.regions == null) regions else copy(regions = null).regionCells()
-    for (index in 0 until gridSize) {
-        add(distinctSymbols(List(gridSize) { CellPosition(index, it) }, dragThroughFog = true))
-        add(distinctSymbols(List(gridSize) { CellPosition(it, index) }, dragThroughFog = true))
+    val standardRegions = if (this@buildSudokuRules.regions == null) regions else copy(regions = null).regionCells()
+    val answers = solutionSymbols
+    fun contradictedBySolution(rule: SudokuRule): Boolean = answers != null &&
+        rule.conflicts { position -> answers.getOrNull(position.index(gridSize)) }.isNotEmpty()
+
+    fun addRule(rule: SudokuRule) {
+        if (!contradictedBySolution(rule)) add(rule)
     }
-    regions.forEach { add(distinctSymbols(it.toList(), dragThroughFog = it in standardRegions)) }
+    fun addGroup(rules: List<SudokuRule>): Boolean {
+        if (rules.any(::contradictedBySolution)) return false
+        addAll(rules)
+        return true
+    }
+    // A failure anywhere in a basic rule family disables that family across the board.
+    val checkRows = addGroup(List(gridSize) { row ->
+        distinctSymbols(List(gridSize) { CellPosition(row, it) }, dragThroughFog = true)
+    })
+    val checkColumns = addGroup(List(gridSize) { column ->
+        distinctSymbols(List(gridSize) { CellPosition(it, column) }, dragThroughFog = true)
+    })
+    val checkRegions = addGroup(regions.map { distinctSymbols(it.toList(), dragThroughFog = it in standardRegions) })
     if (!includeSpecialRules) return@buildList
 
-    if (antiKnight || antiKing) {
-        for (index in 0 until cellCount) {
-            val source = CellPosition(index / gridSize, index % gridSize)
-            for (rowOffset in 0..2) for (columnOffset in -2..2) {
-                if (rowOffset == 0 && columnOffset <= 0) continue
-                val knightMove = rowOffset * abs(columnOffset) == 2
-                val kingMove = rowOffset <= 1 && abs(columnOffset) <= 1
-                if (!(antiKnight && knightMove || antiKing && kingMove)) continue
-                val target = CellPosition(source.row + rowOffset, source.column + columnOffset)
-                if (target.row in 0 until gridSize && target.column in 0 until gridSize) {
-                    add(distinctSymbols(listOf(source, target)))
+    fun shareDistinctGroup(first: CellPosition, second: CellPosition): Boolean =
+        (checkRows && first.row == second.row) ||
+            (checkColumns && first.column == second.column) ||
+            (checkRegions && regions.any { first in it && second in it })
+
+    for ((enabled, knight) in listOf(antiKnight to true, antiKing to false)) {
+        if (!enabled) continue
+        addGroup(buildList {
+            for (index in 0 until cellCount) {
+                val source = CellPosition(index / gridSize, index % gridSize)
+                for (rowOffset in 0..2) for (columnOffset in -2..2) {
+                    if (rowOffset == 0 && columnOffset <= 0) continue
+                    val validMove = if (knight) rowOffset * abs(columnOffset) == 2
+                        else rowOffset <= 1 && abs(columnOffset) <= 1
+                    if (!validMove) continue
+                    val target = CellPosition(source.row + rowOffset, source.column + columnOffset)
+                    if (target.row in 0 until gridSize && target.column in 0 until gridSize) {
+                        add(distinctSymbols(listOf(source, target)))
+                    }
                 }
             }
-        }
+        })
     }
 
     for (cage in cages) {
         val positions = cage.cells.toList()
-        if (cage.unique) add(distinctSymbols(positions, requiresVisibleGroup = true))
+        if (cage.unique) addRule(distinctSymbols(positions, requiresVisibleGroup = true))
         val total = cage.total ?: cage.ruleTotal ?: continue
-        add(numericGroup(positions) { values ->
+        addRule(numericGroup(positions) { values ->
             val placed = values.filterNotNull()
             val sum = placed.sum()
             sum > total || placed.size == values.size && sum != total
@@ -181,7 +203,7 @@ internal fun Puzzle.sudokuRules(includeSpecialRules: Boolean = true): List<Sudok
 
     for (clue in quadruples) {
         val required = clue.digits.groupingBy { it }.eachCount()
-        add(numericGroup(clue.cells) { values ->
+        addRule(numericGroup(clue.cells) { values ->
             val missing = required.entries.sumOf { (digit, count) ->
                 (count - values.count { it == digit }).coerceAtLeast(0)
             }
@@ -193,7 +215,7 @@ internal fun Puzzle.sudokuRules(includeSpecialRules: Boolean = true): List<Sudok
         val circle = arrow.circle ?: continue
         val shaft = arrow.pathCells.filter { it != circle }.distinct()
         if (shaft.isEmpty()) continue
-        add(numericGroup(listOf(circle) + shaft) { values ->
+        addRule(numericGroup(listOf(circle) + shaft) { values ->
             values.all { it != null } && values.drop(1).filterNotNull().sum() != values.first()
         })
     }
@@ -205,57 +227,59 @@ internal fun Puzzle.sudokuRules(includeSpecialRules: Boolean = true): List<Sudok
             else -> line.points.mapNotNull { it.cellPositionOrNull(gridSize) }.distinct()
         }
         if (path.isEmpty()) continue
-        when (line.rule) {
-            LineRule.Diagonal -> add(distinctSymbols(path.distinct()))
-            LineRule.GermanWhisper, LineRule.DutchWhisper -> {
-                val difference = if (line.rule == LineRule.GermanWhisper) 5 else 4
-                for ((first, second) in path.zipWithNext()) {
-                    add(numericPair(first, second) { a, b -> abs(a - b) >= difference })
-                }
-            }
-            LineRule.Thermometer, LineRule.SlowThermometer -> {
-                val rises = path.indices.map { thermometerRises(path.drop(it), line.rule, regions) }
-                for ((start, position) in path.withIndex()) {
-                    val bounds = (1 + rises[0][start])..(gridSize - rises[start].last())
-                    add(numericGroup(listOf(position)) { values ->
-                        values.single()?.let { it !in bounds } == true
-                    })
-                    for (end in start + 1 until path.size) {
-                        val rise = rises[start][end - start]
-                        add(numericPair(position, path[end], path.subList(start, end + 1)) { a, b -> b - a >= rise })
+        addGroup(buildList lineRules@{
+            when (line.rule) {
+                LineRule.Diagonal -> add(distinctSymbols(path.distinct()))
+                LineRule.GermanWhisper, LineRule.DutchWhisper -> {
+                    val difference = if (line.rule == LineRule.GermanWhisper) 5 else 4
+                    for ((first, second) in path.zipWithNext()) {
+                        add(numericPair(first, second) { a, b -> abs(a - b) >= difference })
                     }
                 }
-            }
-            LineRule.Palindrome -> for (start in 0 until path.size / 2) {
-                val end = path.lastIndex - start
-                add(numericPair(path[start], path[end], path.subList(start, end + 1)) { a, b -> a == b })
-            }
-            LineRule.Renban -> add(numericGroup(path) { values ->
-                val digits = values.filterNotNull()
-                digits.toSet().size != digits.size ||
-                    (digits.isNotEmpty() && digits.max() - digits.min() >= path.size)
-            })
-            LineRule.RegionSum -> {
-                val regionIndices = path.map { position -> regions.indexOfFirst { position in it } }
-                if (regionIndices.any { it < 0 }) continue
-                val starts = listOf(0) + (1 until path.size).filter { regionIndices[it] != regionIndices[it - 1] }
-                val segments = (starts + path.size).zipWithNext { start, end -> start until end }
-                add(SudokuRule(path, numeric = true, requiresVisibleGroup = true) { values ->
-                    val completed = segments.mapNotNull { segment ->
-                        val digits = segment.mapNotNull(values::get)
-                        if (digits.size == segment.count()) segment to digits.sum() else null
+                LineRule.Thermometer, LineRule.SlowThermometer -> {
+                    val rises = path.indices.map { thermometerRises(path.drop(it), line.rule, ::shareDistinctGroup) }
+                    for ((start, position) in path.withIndex()) {
+                        val bounds = (1 + rises[0][start])..(gridSize - rises[start].last())
+                        add(numericGroup(listOf(position)) { values ->
+                            values.single()?.let { it !in bounds } == true
+                        })
+                        for (end in start + 1 until path.size) {
+                            val rise = rises[start][end - start]
+                            add(numericPair(position, path[end], path.subList(start, end + 1)) { a, b -> b - a >= rise })
+                        }
                     }
-                    if (completed.map { it.second }.distinct().size > 1) completed.flatMap { it.first }
-                    else emptyList()
+                }
+                LineRule.Palindrome -> for (start in 0 until path.size / 2) {
+                    val end = path.lastIndex - start
+                    add(numericPair(path[start], path[end], path.subList(start, end + 1)) { a, b -> a == b })
+                }
+                LineRule.Renban -> add(numericGroup(path) { values ->
+                    val digits = values.filterNotNull()
+                    digits.toSet().size != digits.size ||
+                        (digits.isNotEmpty() && digits.max() - digits.min() >= path.size)
                 })
+                LineRule.RegionSum -> {
+                    val regionIndices = path.map { position -> regions.indexOfFirst { position in it } }
+                    if (regionIndices.any { it < 0 }) return@lineRules
+                    val starts = listOf(0) + (1 until path.size).filter { regionIndices[it] != regionIndices[it - 1] }
+                    val segments = (starts + path.size).zipWithNext { start, end -> start until end }
+                    add(SudokuRule(path, numeric = true, requiresVisibleGroup = true) { values ->
+                        val completed = segments.mapNotNull { segment ->
+                            val digits = segment.mapNotNull(values::get)
+                            if (digits.size == segment.count()) segment to digits.sum() else null
+                        }
+                        if (completed.map { it.second }.distinct().size > 1) completed.flatMap { it.first }
+                        else emptyList()
+                    })
+                }
+                LineRule.Unspecified -> Unit
             }
-            LineRule.Unspecified -> Unit
-        }
+        })
     }
 
     for (clue in outsideClues) {
         if (clue.type == OutsideClueType.Unspecified) continue
-        add(numericGroup(clue.cells) { values ->
+        addRule(numericGroup(clue.cells) { values ->
             if (values.any { it == null }) false else {
                 val digits = values.filterNotNull()
                 when (clue.type) {
@@ -279,13 +303,13 @@ internal fun Puzzle.sudokuRules(includeSpecialRules: Boolean = true): List<Sudok
         val (first, second) = pair
         val sum = overlay.edgeSum()
         if (sum != null) {
-            add(numericPair(first, second, fillFromPlacedDigit = true) { a, b -> a + b == sum })
+            addRule(numericPair(first, second, fillFromPlacedDigit = true) { a, b -> a + b == sum })
         } else if (overlay.isKropkiDot()) {
             when (overlay.backgroundColor?.removePrefix("#")?.uppercase()) {
                 "FFF", "FFFFFF", "FFFF", "FFFFFFFF" ->
-                    add(numericPair(first, second) { a, b -> abs(a - b) == 1 })
+                    addRule(numericPair(first, second) { a, b -> abs(a - b) == 1 })
                 "000", "000000", "000F", "000000FF" ->
-                    add(numericPair(first, second) { a, b -> a == 2 * b || b == 2 * a })
+                    addRule(numericPair(first, second) { a, b -> a == 2 * b || b == 2 * a })
             }
         }
     }

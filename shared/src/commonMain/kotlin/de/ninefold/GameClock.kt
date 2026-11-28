@@ -43,9 +43,11 @@ internal fun Puzzle.isComplete(cells: List<CellState>): Boolean {
 /** A completion attempt is checked independently of the player's feedback preferences. */
 internal fun Puzzle.completionCheck(cells: List<CellState>): PuzzleCheckResult? {
     val letters = hasLetterSymbols
-    if (cells.size != cellCount || cells.any { cell ->
+    val answers = solutionSymbols
+    if (cells.size != cellCount || cells.withIndex().any { (index, cell) ->
         val value = cell.value
-        value !in 1..size && !(letters && value in 10..35)
+        value == null || (value !in 1..size && !(letters && value in 10..35) &&
+            value != answers?.get(index))
     }) return null
     return checkSudokuRules(this, cells, includeSpecialRules = true) + checkAgainstSolution(this, cells)
 }
