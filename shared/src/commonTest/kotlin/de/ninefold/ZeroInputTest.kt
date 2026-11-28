@@ -20,7 +20,7 @@ class ZeroInputTest {
 
     @Test fun zeroCountsAsNumericForCagesAndSolutions() {
         val puzzle = SudokuFixtures.empty.copy(
-            solution = "0" + "1".repeat(80),
+            solution = "0" + SudokuFixtures.classic.solution!!.drop(1),
             cages = listOf(KillerCage(3, setOf(CellPosition(0, 0), CellPosition(0, 1)))),
         )
         val cells = puzzle.startingCells().toMutableList()
