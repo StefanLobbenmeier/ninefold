@@ -50,7 +50,7 @@ internal fun SudokuCatalog(repository: SudokuIndexRepository, games: GameReposit
         games.games.values.filter { it.started && !it.completed }
             .sortedBy { games.recentGames.indexOf(it.puzzle.storageId()).takeIf { index -> index >= 0 } ?: Int.MAX_VALUE }
     }
-    val solved = remember(games.games) { games.games.values.filter { it.completed }.reversed() }
+    val solved = remember(games.games) { games.solvedGames() }
     var index by remember(repository) { mutableStateOf(repository.cached()) }
     var refreshing by remember { mutableStateOf(index == null) }
     var cached by remember { mutableStateOf(index != null) }

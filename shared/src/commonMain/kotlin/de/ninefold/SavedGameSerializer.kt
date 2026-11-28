@@ -14,6 +14,7 @@ internal object SavedGameSerializer : KSerializer<SavedGame> {
             puzzle = value.puzzle, cells = value.cells, started = value.started,
             automaticColours = value.automaticColours, fadedOutsideClues = value.fadedOutsideClues, fadedOutsideArrows = value.fadedOutsideArrows,
             historyEncoding = 2, markedDone = value.markedDone,
+            completedAt = value.completedAt,
             undoChanges = changes(value.cells, value.history.asReversed()),
             redoChanges = changes(value.cells, value.redo),
         ))
@@ -25,7 +26,7 @@ internal object SavedGameSerializer : KSerializer<SavedGame> {
         return SavedGame(stored.puzzle, stored.cells, stored.started,
             if (stored.historyEncoding == 1) stored.history else restore(stored.cells, stored.undoChanges).asReversed(),
             if (stored.historyEncoding == 1) stored.redo else restore(stored.cells, stored.redoChanges),
-            stored.automaticColours, stored.fadedOutsideClues, stored.fadedOutsideArrows, stored.markedDone)
+            stored.automaticColours, stored.fadedOutsideClues, stored.fadedOutsideArrows, stored.markedDone, stored.completedAt)
     }
 
     // Each patch transforms the preceding board into the next board along this stack.
@@ -60,6 +61,7 @@ private data class StoredGame(
     val fadedOutsideClues: Set<PuzzleOverlay> = emptySet(),
     val fadedOutsideArrows: Set<PuzzleArrow> = emptySet(),
     val markedDone: Boolean = false,
+    val completedAt: Long? = null,
     val historyEncoding: Int = 1,
     val undoChanges: List<Map<Int, CellState>> = emptyList(),
     val redoChanges: List<Map<Int, CellState>> = emptyList(),
