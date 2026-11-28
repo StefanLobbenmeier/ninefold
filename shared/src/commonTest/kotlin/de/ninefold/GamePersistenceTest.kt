@@ -241,21 +241,23 @@ class GamePersistenceTest {
         assertTrue(undone.solvedGames().isEmpty())
     }
 
-    @Test fun solvedListUsesCompletionTimeInsteadOfSaveOrPlayOrder() {
+    @Test fun solvedListUsesCompletionTimeAndKeepsPreviousOrderForUndatedSolves() {
         val storage = MemoryAppStorage()
         val newest = SudokuFixtures.empty.copy(title = "Newest solve")
         val earlier = SudokuFixtures.empty.copy(title = "Earlier solve")
         val legacy = SudokuFixtures.empty.copy(title = "Legacy solve")
-        val games = listOf(newest to 2000L, earlier to 1000L, legacy to null).map { (puzzle, time) ->
+        val otherLegacy = SudokuFixtures.empty.copy(title = "Other legacy solve")
+        val games = listOf(newest to 2000L, earlier to 1000L, legacy to null, otherLegacy to null).map { (puzzle, time) ->
             SavedGame(puzzle, puzzle.startingCells(), true, markedDone = true, completedAt = time)
         }
         storage.write("ninefold.games.v1", Json.encodeToString(games.map { it.puzzle.storageId() }))
+        storage.write("ninefold.completed-games.v1", Json.encodeToString(listOf(legacy.storageId(), otherLegacy.storageId())))
         games.forEach { game ->
             storage.write("ninefold.game.${game.puzzle.storageId()}.v1", Json.encodeToString(game))
         }
         val repository = GameRepository(storage)
         repository.markPlayed(earlier)
-        assertEquals(games, repository.solvedGames())
+        assertEquals(listOf(games[0], games[1], games[3], games[2]), repository.solvedGames())
     }
 
     @Test fun convertedPuzzleReopensWithoutNetworkAndRetainsArtwork() = runTest {

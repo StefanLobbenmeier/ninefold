@@ -164,13 +164,8 @@ internal class GameRepository(
     }
     fun game(puzzle: Puzzle) = games[puzzle.storageId()]
 
-    fun solvedGames(): List<SavedGame> {
-        val completionOrder = completedGames.withIndex().associate { (index, id) -> id to index }
-        return games.entries.toList().asReversed().filter { it.value.completed }
-            .sortedWith(compareByDescending<Map.Entry<String, SavedGame>> { it.value.completedAt }
-                .thenBy { completionOrder[it.key] ?: Int.MAX_VALUE })
-            .map { it.value }
-    }
+    fun solvedGames(): List<SavedGame> = games.values.filter { it.completed }.asReversed()
+        .sortedByDescending { it.completedAt }
 
     private fun SavedGame.withCompletionTime(previous: SavedGame?, complete: Boolean = completed): SavedGame {
         val time = when {
