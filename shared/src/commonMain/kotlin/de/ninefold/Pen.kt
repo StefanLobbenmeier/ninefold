@@ -19,17 +19,25 @@ data class PenMark(
 
 private fun GridPoint.distanceTo(other: GridPoint) = hypot(row - other.row, column - other.column)
 
+private fun GridPoint.cellCenter(size: Int) = GridPoint(
+    floor(row).coerceIn(0.0, size - 1.0) + .5,
+    floor(column).coerceIn(0.0, size - 1.0) + .5,
+)
+
+private fun GridPoint.isInCenterTarget(center: GridPoint) =
+    maxOf(abs(row - center.row), abs(column - center.column)) <= 1.0 / 3
+
 private fun PenMark.cellIndex(size: Int): Int =
     start.row.toInt().coerceIn(0, size - 1) * size + start.column.toInt().coerceIn(0, size - 1)
 
 internal fun togglePenSymbol(cells: List<CellState>, size: Int, point: GridPoint, colour: Int?): List<CellState> {
     if (point.row !in 0.0..size.toDouble() || point.column !in 0.0..size.toDouble()) return cells
-    val center = GridPoint(floor(point.row).coerceAtMost(size - 1.0) + .5, floor(point.column).coerceAtMost(size - 1.0) + .5)
+    val center = point.cellCenter(size)
     val dy = point.row - center.row
     val dx = point.column - center.column
     val edge = if (abs(dx) >= abs(dy)) center.copy(column = round(point.column)) else center.copy(row = round(point.row))
     val centerDistance = point.distanceTo(center)
-    val onEdge = point.distanceTo(edge) < centerDistance * .75
+    val onEdge = !point.isInCenterTarget(center) && point.distanceTo(edge) < centerDistance * .75
     if (!onEdge && centerDistance > .5) return cells
 
     val cross = PenMark(if (onEdge) edge else center, shape = PenShape.Cross, colour = colour)
@@ -47,7 +55,12 @@ internal fun togglePenSymbol(cells: List<CellState>, size: Int, point: GridPoint
 /** A drag uses one lattice and either adds or erases according to its first segment. */
 internal class PenStroke(private val start: GridPoint, private val size: Int, private val colour: Int?) {
     private val path = mutableListOf<GridPoint>()
-    private var centerLine = false
+    private val center = start.cellCenter(size)
+    private val centerLine = start.isInCenterTarget(center)
+    private val anchor = if (centerLine) center else GridPoint(
+        round(start.row).coerceIn(0.0, size.toDouble()),
+        round(start.column).coerceIn(0.0, size.toDouble()),
+    )
 
     fun extend(point: GridPoint) {
         if (path.isEmpty()) {
@@ -55,20 +68,11 @@ internal class PenStroke(private val start: GridPoint, private val size: Int, pr
             val columnDelta = point.column - start.column
             val travel = maxOf(abs(rowDelta), abs(columnDelta))
             if (travel < .7) return
-            val center = GridPoint(floor(start.row).coerceIn(0.0, size - 1.0) + .5, floor(start.column).coerceIn(0.0, size - 1.0) + .5)
-            val corner = GridPoint(round(start.row).coerceIn(0.0, size.toDouble()), round(start.column).coerceIn(0.0, size.toDouble()))
-            // Compare lattices over the first cell even if the pointer event jumped several cells.
+            // Use the first cell of travel to choose the direction when events skip cells.
             val scale = 1.0 / maxOf(1.0, travel)
             val firstStep = GridPoint(start.row + rowDelta * scale, start.column + columnDelta * scale)
-            val centerEnd = nextPoint(center, firstStep, centers = true)
-            val borderEnd = nextPoint(corner, firstStep, centers = false)
-            centerLine = centerEnd != null && (borderEnd == null ||
-                hypot(start.distanceTo(center), firstStep.distanceTo(centerEnd)) <=
-                hypot(start.distanceTo(corner), firstStep.distanceTo(borderEnd)))
-            val first = if (centerLine) center else corner
-            val second = if (centerLine) centerEnd else borderEnd
-            if (second == null) return
-            path.add(first)
+            val second = nextPoint(anchor, firstStep, centerLine) ?: nextPoint(anchor, point, centerLine) ?: return
+            path.add(anchor)
             path.add(second)
         }
 
