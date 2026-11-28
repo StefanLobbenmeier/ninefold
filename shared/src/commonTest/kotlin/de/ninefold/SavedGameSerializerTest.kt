@@ -41,6 +41,18 @@ class SavedGameSerializerTest {
         assertEquals(game, GameRepository(storage).game(puzzle))
     }
 
+    @Test fun penMarksPersistInCurrentGridAndBothHistoryStacks() {
+        val puzzle = SudokuFixtures.empty
+        val initial = puzzle.startingCells()
+        val center = GridPoint(.5, .5)
+        val cross = togglePenSymbol(initial, puzzle.size, center, CellColour.Red.number)
+        val circle = togglePenSymbol(cross, puzzle.size, center, CellColour.Red.number)
+        val game = SavedGame(puzzle, cross, started = true, history = listOf(initial), redo = listOf(circle))
+        val storage = MemoryAppStorage()
+        GameRepository(storage).saveGame(game)
+        assertEquals(game, GameRepository(storage).game(puzzle))
+    }
+
     @Test fun migratesLegacySnapshotsOnStartupAndSubstantiallyReducesPayload() {
         val puzzle = SudokuFixtures.classic
         val snapshots = (0..60).map { step -> puzzle.startingCells().toMutableList().also {

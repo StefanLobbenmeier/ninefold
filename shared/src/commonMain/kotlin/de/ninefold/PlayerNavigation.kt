@@ -11,10 +11,14 @@ import kotlin.math.abs
 @Composable
 internal expect fun PlayerBackHandler(onBack: () -> Unit)
 
-internal fun Modifier.edgeSwipeBack(onBack: () -> Unit) = pointerInput(Unit) {
+internal fun Modifier.edgeSwipeBack(respectConsumedPress: Boolean, onBack: () -> Unit) = pointerInput(respectConsumedPress) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         if (down.position.x < 12 * density) {
+            if (respectConsumedPress) {
+                val press = awaitPointerEvent(PointerEventPass.Final).changes.firstOrNull { it.id == down.id }
+                if (press?.isConsumed != false) return@awaitEachGesture
+            }
             var dx = 0f
             var dy = 0f
             var dragging = false
