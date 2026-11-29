@@ -41,6 +41,24 @@ class SavedGameSerializerTest {
         assertEquals(game, GameRepository(storage).game(puzzle))
     }
 
+    @Test fun letterReplacementsPersistForOnePuzzleAcrossReloadAndReset() {
+        val puzzle = SudokuFixtures.empty
+        val otherPuzzle = puzzle.copy(title = "Another puzzle")
+        val replacements = mapOf(10 to 1, 11 to 35)
+        val storage = MemoryAppStorage()
+        val repository = GameRepository(storage)
+        repository.saveGame(SavedGame(puzzle, puzzle.startingCells(), started = true,
+            letterReplacements = replacements))
+        repository.resetGame(otherPuzzle)
+
+        val reopened = GameRepository(storage)
+        assertEquals(replacements, reopened.game(puzzle)?.letterReplacements)
+        assertEquals(emptyMap(), reopened.game(otherPuzzle)?.letterReplacements)
+
+        reopened.resetGame(puzzle)
+        assertEquals(replacements, GameRepository(storage).game(puzzle)?.letterReplacements)
+    }
+
     @Test fun penMarksPersistInCurrentGridAndBothHistoryStacks() {
         val puzzle = SudokuFixtures.empty
         val initial = puzzle.startingCells()
