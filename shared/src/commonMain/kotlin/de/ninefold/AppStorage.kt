@@ -57,6 +57,7 @@ internal data class SavedGame(
     val fadedOutsideArrows: Set<PuzzleArrow> = emptySet(),
     val markedDone: Boolean = false,
     val completedAt: Long? = null,
+    val letterReplacements: Map<Int, Int> = emptyMap(),
 ) {
     val completed: Boolean get() = markedDone || puzzle.isComplete(cells)
 }
@@ -194,7 +195,8 @@ internal class GameRepository(
         if (completedGames != previousCompletions) write("completed-games", completedGames)
     }
     fun resetGame(puzzle: Puzzle) {
-        saveGame(SavedGame(puzzle, puzzle.startingCells(), started = true))
+        saveGame(SavedGame(puzzle, puzzle.startingCells(), started = true,
+            letterReplacements = game(puzzle)?.letterReplacements.orEmpty()))
         saveElapsed(puzzle, 0)
     }
     fun markDone(puzzle: Puzzle) {

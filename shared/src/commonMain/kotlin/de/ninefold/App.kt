@@ -5,6 +5,7 @@ import kotlin.math.roundToInt
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -66,6 +67,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
@@ -77,6 +79,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -173,6 +176,8 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
     val mode = InputMode.entries.firstOrNull { it.name == repository.settings.inputMode } ?: InputMode.Digit
     var altHeld by remember { mutableStateOf(false) }
     val puzzleUsesLetters = remember(puzzle) { puzzle.hasLetterSymbols }
+    var letterReplacements by remember(puzzle) { mutableStateOf(saved?.letterReplacements.orEmpty()) }
+    var editingLetter by remember(puzzle) { mutableStateOf<Int?>(null) }
     var puzzleLetterMode by remember(puzzle) { mutableStateOf(true) }
     val letterMode = if (puzzleUsesLetters) puzzleLetterMode else repository.settings.letters
     val letters = letterMode != altHeld
@@ -231,7 +236,8 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
 
     fun save() {
         if (markedDone && !matchesSavedProgress()) markedDone = false
-        repository.saveGame(SavedGame(puzzle, cells, started, history, redoStack, automaticColours, fadedOutsideClues, fadedOutsideArrows, markedDone))
+        repository.saveGame(SavedGame(puzzle, cells, started, history, redoStack, automaticColours, fadedOutsideClues, fadedOutsideArrows, markedDone,
+            letterReplacements = letterReplacements))
         repository.saveElapsed(puzzle, clock.elapsedSeconds())
     }
     DisposableEffect(puzzle) {
@@ -267,7 +273,10 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
     fun enter(number: Int?, inputMode: InputMode = mode) {
         if (penActive) {
             if (number != null && CellColour.fromNumber(number) != null) penColour = number
-        } else update { applyInput(it, selected, inputMode, number) }
+        } else {
+            val symbol = if (inputMode == InputMode.Colour) number else letterReplacements[number] ?: number
+            update { applyInput(it, selected, inputMode, symbol) }
+        }
     }
     fun undo() { history.lastOrNull()?.let { undoDrag = null; redoStack = listOf(cells) + redoStack; cells = it; history = history.dropLast(1); clearManualChecks(); save() } }
     fun redo() { redoStack.firstOrNull()?.let { undoDrag = null; history = history + listOf(cells); cells = it; redoStack = redoStack.drop(1); clearManualChecks(); save() } }
@@ -333,7 +342,7 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
     var playerCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
     val focusRequester = remember { FocusRequester() }
-    val boardAvailable = !showRules && !showChecking && !showSuccess && colourSettings == null
+    val boardAvailable = !showRules && !showChecking && !showSuccess && colourSettings == null && editingLetter == null
     val penInput = if (penActive && boardAvailable) PenInput(
         colour = penColour,
         onTap = { point -> update { togglePenSymbol(it, puzzle.size, point, penColour) } },
@@ -380,14 +389,14 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
     val back by rememberUpdatedState(onBrowse)
     PlayerBackHandler(onBrowse)
     LaunchedEffect(puzzle) { repository.markPlayed(puzzle) }
-    LaunchedEffect(puzzle, showRules, showChecking, showSuccess, colourSettings) {
-        if (showRules || showChecking || showSuccess || colourSettings != null) { temporaryMode = null; altHeld = false }
-        if (!showRules && !showChecking && !showSuccess && colourSettings == null) focusRequester.requestFocus()
+    LaunchedEffect(puzzle, boardAvailable) {
+        if (boardAvailable) focusRequester.requestFocus()
+        else { temporaryMode = null; altHeld = false }
     }
     BoxWithConstraints(Modifier.fillMaxSize().focusRequester(focusRequester).onFocusChanged {
         if (!it.hasFocus) { temporaryMode = null; altHeld = false }
     }.onPreviewKeyEvent { event ->
-        if (event.type != KeyEventType.KeyDown || showRules || showChecking || showSuccess || colourSettings != null) return@onPreviewKeyEvent false
+        if (event.type != KeyEventType.KeyDown || !boardAvailable) return@onPreviewKeyEvent false
         altHeld = event.isAltPressed
         temporaryMode = when {
             (event.isCtrlPressed || event.isMetaPressed) && event.isShiftPressed -> InputMode.Colour
@@ -453,7 +462,7 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
                         SudokuBoard(puzzle, cells, selected, checkResult.cells, automaticColours = automaticColours, fadedOutsideClues = fadedOutsideClues, onToggleOutsideClue = ::toggleOutsideClue, fadedOutsideArrows = fadedOutsideArrows, onToggleOutsideArrow = ::toggleOutsideArrow, invalidPencilMarks = checkResult.pencilMarks, modifier = Modifier.fillMaxSize(), additiveSelection = multiSelect, onDragSelection = { if (colourSettings == null) changeSelection(it) }, onDragStep = ::clearDragPencilmarks, onToolSelect = ::smartSelect, onTap = openLetterKeyboard, penInput = penInput, onSelect = ::select)
                     },
                 ) {
-                    Controls(puzzle.size, effectiveMode, letters, ::toggleLetters, keyboardEnabled, ::toggleKeyboard, penActive, penColour, ::togglePen, digitCounts, ::setMode, { enter(it, effectiveMode) }, history.isNotEmpty(), redoStack.isNotEmpty(), ::undo, ::redo, checkRules || checkSolution, ::checkNow, onColourSettings = { colourSettings = it }, automaticColours = automaticColours, multiple = multiSelect, onMultiple = { setMultiple(!multiSelect) }, onRules = { showRules = true }, onChecking = { showChecking = true }, compact = true)
+                    Controls(puzzle.size, effectiveMode, letters, ::toggleLetters, keyboardEnabled, ::toggleKeyboard, penActive, penColour, ::togglePen, digitCounts, ::setMode, { enter(it, effectiveMode) }, history.isNotEmpty(), redoStack.isNotEmpty(), ::undo, ::redo, checkRules || checkSolution, ::checkNow, onColourSettings = { colourSettings = it }, letterReplacements = letterReplacements, onEditLetter = { editingLetter = it }, automaticColours = automaticColours, multiple = multiSelect, onMultiple = { setMultiple(!multiSelect) }, onRules = { showRules = true }, onChecking = { showChecking = true }, compact = true)
                 }
             } else {
                 DesktopPlayerLayout(
@@ -476,13 +485,21 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
                             // Reduce the panel height while keeping the small mode labels readable.
                             val inputFontScale = if (landscapePhone) 1f else 0.8f
                             CompositionLocalProvider(LocalDensity provides Density(density.density * inputScale, density.fontScale * inputFontScale / inputScale)) {
-                                SideCard("PLAY") { Controls(puzzle.size, effectiveMode, letters, ::toggleLetters, keyboardEnabled, ::toggleKeyboard, penActive, penColour, ::togglePen, digitCounts, ::setMode, { enter(it, effectiveMode) }, history.isNotEmpty(), redoStack.isNotEmpty(), ::undo, ::redo, checkRules || checkSolution, ::checkNow, onColourSettings = { colourSettings = it }, automaticColours = automaticColours, multiple = multiSelect, onMultiple = { setMultiple(!multiSelect) }, onRules = { showRules = true }, onChecking = { showChecking = true }, compact = landscapePhone) }
+                                SideCard("PLAY") { Controls(puzzle.size, effectiveMode, letters, ::toggleLetters, keyboardEnabled, ::toggleKeyboard, penActive, penColour, ::togglePen, digitCounts, ::setMode, { enter(it, effectiveMode) }, history.isNotEmpty(), redoStack.isNotEmpty(), ::undo, ::redo, checkRules || checkSolution, ::checkNow, onColourSettings = { colourSettings = it }, letterReplacements = letterReplacements, onEditLetter = { editingLetter = it }, automaticColours = automaticColours, multiple = multiSelect, onMultiple = { setMultiple(!multiSelect) }, onRules = { showRules = true }, onChecking = { showChecking = true }, compact = landscapePhone) }
                             }
                         },
                     )
                 }
             }
         }
+    }
+    editingLetter?.let { letter ->
+        LetterReplacementDialog(letter, letterReplacements[letter], onSave = { replacement ->
+            letterReplacements = if (replacement == null || replacement == letter) letterReplacements - letter
+                else letterReplacements + (letter to replacement)
+            save()
+            editingLetter = null
+        }, onDismiss = { editingLetter = null })
     }
     colourSettings?.let { colour ->
         AutomaticColourDialog(colour, automaticColours[colour.number] ?: AutomaticColourRule(), { rule ->
@@ -1165,7 +1182,7 @@ private fun SideCard(label: String, content: @Composable ColumnScope.() -> Unit)
 }
 
 @Composable
-private fun Controls(gridSize: Int, mode: InputMode, letters: Boolean, onLetters: () -> Unit, keyboardEnabled: Boolean, onKeyboard: () -> Unit, penActive: Boolean, penColour: Int, onPen: () -> Unit, digitCounts: Map<Int, Int>, onMode: (InputMode) -> Unit, onNumber: (Int?) -> Unit, canUndo: Boolean, canRedo: Boolean, onUndo: () -> Unit, onRedo: () -> Unit, canCheck: Boolean, onCheck: () -> Unit, onColourSettings: (CellColour) -> Unit, automaticColours: Map<Int, AutomaticColourRule>, multiple: Boolean, onMultiple: () -> Unit, onRules: () -> Unit, onChecking: () -> Unit, compact: Boolean = false) {
+private fun Controls(gridSize: Int, mode: InputMode, letters: Boolean, onLetters: () -> Unit, keyboardEnabled: Boolean, onKeyboard: () -> Unit, penActive: Boolean, penColour: Int, onPen: () -> Unit, digitCounts: Map<Int, Int>, onMode: (InputMode) -> Unit, onNumber: (Int?) -> Unit, canUndo: Boolean, canRedo: Boolean, onUndo: () -> Unit, onRedo: () -> Unit, canCheck: Boolean, onCheck: () -> Unit, onColourSettings: (CellColour) -> Unit, letterReplacements: Map<Int, Int>, onEditLetter: (Int) -> Unit, automaticColours: Map<Int, AutomaticColourRule>, multiple: Boolean, onMultiple: () -> Unit, onRules: () -> Unit, onChecking: () -> Unit, compact: Boolean = false) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (compact) Column(Modifier.width(48.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             CompactAction("Undo", Glyph.Undo, onUndo, canUndo)
@@ -1195,16 +1212,35 @@ private fun Controls(gridSize: Int, mode: InputMode, letters: Boolean, onLetters
                                         Text(rule.numbers.sorted().joinToString(""), color = if (colour == CellColour.DarkGrey) Color.White else Ink, fontWeight = FontWeight.Bold, fontSize = if (rule.numbers.size > 5) 10.sp else 12.sp)
                                     }
                                 }
-                            } else OutlinedButton({ onNumber(number) }, buttonModifier, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(0.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFD3D6CD)), colors = ButtonDefaults.outlinedButtonColors(containerColor = if (compact) Color.White else Color.Transparent)) {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text(number.symbolText(), fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-                                    val count = digitCounts[number] ?: 0
-                                    if (count > 0) Text(
-                                        count.toString(),
-                                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 6.dp)
-                                            .semantics { contentDescription = "$count placed" },
-                                        fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium, color = Moss,
-                                    )
+                            } else {
+                                val replacement = letterReplacements[number]
+                                val onClick = { onNumber(number) }
+                                val interaction = if (number in 10..35 && letters) Modifier.combinedClickable(
+                                    role = Role.Button,
+                                    onClick = onClick,
+                                    onLongClickLabel = "Set replacement for ${number.symbolText()}",
+                                    onLongClick = { onEditLetter(number) },
+                                ) else Modifier.clickable(role = Role.Button, onClick = onClick)
+                                Surface(
+                                    modifier = buttonModifier.then(interaction),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFD3D6CD)),
+                                    color = if (compact) Color.White else Color.Transparent,
+                                ) {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        Text((replacement ?: number).symbolText(), fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                                        replacement?.let {
+                                            Text(number.symbolText(), Modifier.align(Alignment.TopStart).padding(top = 4.dp, start = 6.dp),
+                                                fontSize = 10.sp, lineHeight = 12.sp, color = Moss)
+                                        }
+                                        val count = digitCounts[replacement ?: number] ?: 0
+                                        if (count > 0) Text(
+                                            count.toString(),
+                                            modifier = Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 6.dp)
+                                                .semantics { contentDescription = "$count placed" },
+                                            fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium, color = Moss,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1247,6 +1283,48 @@ private fun Controls(gridSize: Int, mode: InputMode, letters: Boolean, onLetters
         if (compact) TextButton(onChecking, Modifier.weight(1f)) { AppIcon(Glyph.Settings); Spacer(Modifier.width(6.dp)); Text("Settings") }
         else IconButton(onChecking, Modifier.semantics { contentDescription = "Settings" }) { AppIcon(Glyph.Settings) }
     }
+}
+
+@Composable
+private fun LetterReplacementDialog(letter: Int, current: Int?, onSave: (Int?) -> Unit, onDismiss: () -> Unit) {
+    var text by remember(letter) { mutableStateOf("") }
+    val replacement = text.singleOrNull()?.cellSymbolOrNull()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Replace ${letter.symbolText()}") },
+        text = {
+            val focus = remember { FocusRequester() }
+            val keyboard = LocalSoftwareKeyboardController.current
+            LaunchedEffect(focus) {
+                focus.requestFocus()
+                keyboard?.show()
+            }
+            OutlinedTextField(
+                value = text,
+                onValueChange = { input ->
+                    text = input.filter { it in '1'..'9' || it.letterSymbolOrNull() != null }.takeLast(1).uppercase()
+                },
+                modifier = Modifier.focusRequester(focus),
+                label = { Text("Replacement (1–9 or A–Z)") },
+                placeholder = { Text((current ?: letter).symbolText()) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Characters,
+                    autoCorrectEnabled = false,
+                    keyboardType = KeyboardType.Ascii,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { replacement?.let(onSave) }),
+            )
+        },
+        confirmButton = { TextButton({ replacement?.let(onSave) }, enabled = replacement != null) { Text("Save") } },
+        dismissButton = {
+            Row {
+                if (current != null) TextButton({ onSave(null) }) { Text("Reset") }
+                TextButton(onDismiss) { Text("Cancel") }
+            }
+        },
+    )
 }
 
 @Composable
