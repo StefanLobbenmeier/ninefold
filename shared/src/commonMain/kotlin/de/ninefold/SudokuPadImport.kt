@@ -141,8 +141,9 @@ private fun puzzleFromJson(root: JsonObject, fpuzzles: Boolean, sourceUrl: Strin
         val key = value.substringBefore(':').trim().lowercase()
         if (':' !in value || key !in setOf("title", "author", "rules", "solution")) return@mapNotNull null
         key to JsonPrimitive(value.substringAfter(':').trim())
-    }.toMap()
-    val metadata = JsonObject(legacyMetadata + (root.obj("metadata") ?: root))
+    }.toMap().let(::JsonObject)
+    val nestedMetadata = root.obj("metadata")
+    val metadata = JsonObject(legacyMetadata + (nestedMetadata ?: root))
     val sourceCells = (root.array(if (fpuzzles) "grid" else "cells") ?: root.array("cells"))
         ?: throw IllegalArgumentException("The puzzle has no grid.")
     val size = sourceCells.size
@@ -168,10 +169,20 @@ private fun puzzleFromJson(root: JsonObject, fpuzzles: Boolean, sourceUrl: Strin
         }
     } }
     val solution = metadata.string("solution") ?: root.array("solution")?.mapNotNull(JsonElement::asCellSymbol)?.joinToString("") { it.symbolText() }
-    val rulesText = metadata.string("rules") ?: metadata.string("ruleset") ?: SUDOKUPAD_DEFAULT_RULES
-    val rules = rulesText.trim().takeIf(String::isNotEmpty)?.lines()?.map(String::trim)
-        ?: listOf(SUDOKUPAD_DEFAULT_RULES)
+    // f-puzzles can export ruleset at the root alongside a separate metadata object.
+    val rulesText = listOfNotNull(nestedMetadata, root, legacyMetadata).firstNotNullOfOrNull { source ->
+        source.string("rules")?.takeIf(String::isNotBlank)
+            ?: source.string("ruleset")?.takeIf(String::isNotBlank)
+    } ?: SUDOKUPAD_DEFAULT_RULES
+    val rules = rulesText.trim().lines().map(String::trim)
     val successMessage = importedSuccessMessage(root, metadata)
+    val boardImage = metadata.string("bgimage")?.trim()?.takeIf(::isEmbeddedBoardImage)?.let { dataUri ->
+        PuzzleBoardImage(
+            dataUri = dataUri,
+            opacity = metadata.double("bgimageopacity")?.takeIf(Double::isFinite)?.coerceIn(0.0, 1.0)?.toFloat() ?: .2f,
+            overlay = metadata.string("bgimagetarget") == "overlay",
+        )
+    }
 
     val rawCages = root.array(if (fpuzzles) "killercage" else "cages") ?: root.array("cages") ?: JsonArray(emptyList())
     val fog = mutableSetOf<CellPosition>()
@@ -280,6 +291,7 @@ private fun puzzleFromJson(root: JsonObject, fpuzzles: Boolean, sourceUrl: Strin
             },
         videoTitle = (video as? JsonObject)?.string("title"),
         successMessage = successMessage,
+        boardImage = boardImage,
     )
 }
 
