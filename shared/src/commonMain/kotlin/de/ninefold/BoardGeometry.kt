@@ -1,5 +1,6 @@
 package de.ninefold
 
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -27,6 +28,9 @@ internal fun Puzzle.boardPaddingCells(): Float {
         include(it.center, maxOf(it.width / 2, textHeight * it.text.orEmpty().length / 2),
             maxOf(it.height / 2, textHeight / 2))
     }
+    // SudokuPad fits board images to the artwork bounds, rounded to a quarter cell
+    // after adding a four-pixel border at its 64-pixel cell size.
+    if (boardImage != null) return (ceil((outside + 1.0 / 16) * 4) / 4).toFloat()
     return if (outside > 0) maxOf(1.0, outside).toFloat() else 0f
 }
 

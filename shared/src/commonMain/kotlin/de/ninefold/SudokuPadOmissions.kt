@@ -20,7 +20,7 @@ internal fun sudokuPadOmissions(root: JsonObject, fpuzzles: Boolean, puzzle: Puz
         val known = supported.split(' ').toSet()
         obj.forEach { (key, value) -> if (key !in known && meaningful(value)) report("$path.$key", "Source property is not imported.") }
     }
-    val metadata = "title author rules ruleset solution antiking antiknight video videoUrl videos successMessage msgcorrect"
+    val metadata = "title author rules ruleset solution antiking antiknight video videoUrl videos successMessage msgcorrect bgimage bgimageopacity bgimagetarget"
     fields(root, "$", "$metadata id size regions cellSize cells grid metadata cages killercage lines line arrows arrow overlays underlays foglight triggereffect solution thermometer palindrome circle rectangle difference ratio xv even odd littlekillersum quadruple maximum diagonal+ diagonal-")
     (root["metadata"] as? JsonObject)?.let { fields(it, "$.metadata", metadata) }
     val graphicalArrays = listOf("cages", "killercage", "lines", "line", "arrows", "arrow", "overlays", "underlays", "foglight", "triggereffect", "thermometer", "palindrome", "circle", "rectangle", "difference", "ratio", "xv", "even", "odd", "littlekillersum", "quadruple", "maximum")
@@ -33,6 +33,11 @@ internal fun sudokuPadOmissions(root: JsonObject, fpuzzles: Boolean, puzzle: Puz
         if (meaningful(root[key] ?: JsonNull)) report("$.$key", "This source feature is only parsed in f-puzzles format.")
     }
     val sourceMetadata = root["metadata"] as? JsonObject
+    val imageMetadata = sourceMetadata ?: root
+    if (meaningful(imageMetadata["bgimage"] ?: JsonNull) && puzzle.boardImage == null) {
+        val path = if (sourceMetadata == null) "$.bgimage" else "$.metadata.bgimage"
+        report(path, "Board artwork must be an embedded SVG, PNG, JPEG, GIF, or WebP image.")
+    }
     val sourceSolution = sourceMetadata?.get("solution") ?: root["solution"]
     if (meaningful(sourceSolution ?: JsonNull) && puzzle.solution == null)
         report("$.solution", "Solution is discarded because it does not produce ${puzzle.cellCount} digits.")

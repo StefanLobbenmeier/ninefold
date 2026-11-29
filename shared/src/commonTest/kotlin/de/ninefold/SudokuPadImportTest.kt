@@ -5,6 +5,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.test.runTest
+import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -12,6 +13,23 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class SudokuPadImportTest {
+    @Test fun preservesEmbeddedBoardImageInSharedPuzzles() {
+        val svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5"/></svg>"""
+        val dataUri = "data:image/svg+xml;base64," + Base64.encode(svg.encodeToByteArray())
+        val puzzle = parseSudokuPadPayload(SudokuFixtures.fpuzzlesPayload(properties = """
+            "metadata":{"bgimage":"$dataUri","bgimageopacity":"0.75","bgimagetarget":"overlay"}"""))
+
+        assertEquals(PuzzleBoardImage(dataUri, .75f, overlay = true), puzzle.boardImage)
+        assertTrue(puzzle.importOmissions.none { it.path.startsWith("$.metadata.bgimage") })
+        assertEquals(puzzle, puzzleFromShareLink(puzzleShareLink(puzzle)))
+    }
+
+    @Test fun importsTopLevelFpuzzlesRulesAlongsideNestedMetadata() {
+        val puzzle = parseSudokuPadPayload(SudokuFixtures.fpuzzlesPayload(properties =
+            """"ruleset":"Digits on thermometers increase.\n\nShaded cells are even.","metadata":{"bgimage":"fixture.svg"}"""))
+        assertEquals(listOf("Digits on thermometers increase.", "", "Shaded cells are even."), puzzle.rules)
+    }
+
     @Test fun shadesUnlabelledFpuzzlesRegionsAndChecksTheirUniqueness() {
         val puzzle = parseSudokuPadPayload(SudokuFixtures.fpuzzlesPayload(properties = """"ruleset":
             "Each shaded region contains the digits 1-9 exactly once each.",

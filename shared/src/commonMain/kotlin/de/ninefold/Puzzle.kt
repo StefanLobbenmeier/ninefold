@@ -85,6 +85,13 @@ data class PuzzleCheckResult(
 }
 
 @Serializable
+data class PuzzleBoardImage(
+    val dataUri: String,
+    val opacity: Float = .2f,
+    val overlay: Boolean = false,
+)
+
+@Serializable
 data class Puzzle(
     val title: String, val author: String, val givens: String, val solution: String? = null,
     val cages: List<KillerCage> = emptyList(), val rules: List<String> = listOf("Normal sudoku rules apply."),
@@ -103,6 +110,7 @@ data class Puzzle(
     /** Null uses regular boxes; an empty list explicitly disables region constraints. */
     val regions: List<Set<CellPosition>>? = null,
     val importOmissions: List<ImportOmission> = emptyList(),
+    val boardImage: PuzzleBoardImage? = null,
 ) {
     init { require(size in 1..9) { "Grid size must be between 1 and 9." } }
     val cellCount: Int get() = size * size

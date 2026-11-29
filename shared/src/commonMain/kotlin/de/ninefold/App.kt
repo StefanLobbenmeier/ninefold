@@ -716,6 +716,7 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
         val boxGap = if (puzzle.size != 9 || puzzle.regions != null) 0.dp else with(density) { (1.5.dp - .55.dp).roundToPx().toDp() }
         Box(Modifier.fillMaxSize().background(if (hasOutside) Paper else Color.White)) {
             Box(Modifier.fillMaxSize().padding(inset).background(Color.White))
+            puzzle.boardImage?.takeUnless { it.overlay }?.let { BoardImage(it, Modifier.matchParentSize()) }
             Canvas(Modifier.fillMaxSize().padding(inset)) {
                 val x = BoardAxis(size.width, boxGap.toPx(), puzzle.size)
                 val y = BoardAxis(size.height, boxGap.toPx(), puzzle.size)
@@ -730,6 +731,7 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
             // Grid is the background for all constraint artwork, regardless of clue type.
             GridLines(puzzle, inset, boxGap, hiddenDots = hiddenDots)
             PuzzleGraphics(puzzle, inset, boxGap, measurer, hiddenOverlays = revealedMarks + hiddenDots, fadedOutsideClues = fadedOutsideClues, fadedOutsideArrows = fadedOutsideArrows)
+            puzzle.boardImage?.takeIf { it.overlay }?.let { BoardImage(it, Modifier.matchParentSize()) }
             val activePen = penInput.takeIf { interactive }
             var penPreview by remember(puzzle.size, activePen != null) { mutableStateOf(emptyList<PenMark>()) }
             BoardCells(puzzle, boxGap, Modifier.fillMaxSize().padding(inset)) {
