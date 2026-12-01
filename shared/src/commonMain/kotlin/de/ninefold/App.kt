@@ -462,7 +462,7 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
                         SudokuBoard(puzzle, cells, selected, checkResult.cells, automaticColours = automaticColours, fadedOutsideClues = fadedOutsideClues, onToggleOutsideClue = ::toggleOutsideClue, fadedOutsideArrows = fadedOutsideArrows, onToggleOutsideArrow = ::toggleOutsideArrow, invalidPencilMarks = checkResult.pencilMarks, modifier = Modifier.fillMaxSize(), additiveSelection = multiSelect, onDragSelection = { if (colourSettings == null) changeSelection(it) }, onDragStep = ::clearDragPencilmarks, onToolSelect = ::smartSelect, onTap = openLetterKeyboard, penInput = penInput, onSelect = ::select)
                     },
                 ) {
-                    Controls(puzzle.size, effectiveMode, letters, ::toggleLetters, keyboardEnabled, ::toggleKeyboard, penActive, penColour, ::togglePen, digitCounts, ::setMode, { enter(it, effectiveMode) }, history.isNotEmpty(), redoStack.isNotEmpty(), ::undo, ::redo, checkRules || checkSolution, ::checkNow, onColourSettings = { colourSettings = it }, letterReplacements = letterReplacements, onEditLetter = { editingLetter = it }, automaticColours = automaticColours, multiple = multiSelect, onMultiple = { setMultiple(!multiSelect) }, onRules = { showRules = true }, onChecking = { showChecking = true }, compact = true)
+                    Controls(effectiveMode, letters, ::toggleLetters, keyboardEnabled, ::toggleKeyboard, penActive, penColour, ::togglePen, digitCounts, ::setMode, { enter(it, effectiveMode) }, history.isNotEmpty(), redoStack.isNotEmpty(), ::undo, ::redo, checkRules || checkSolution, ::checkNow, onColourSettings = { colourSettings = it }, letterReplacements = letterReplacements, onEditLetter = { editingLetter = it }, automaticColours = automaticColours, multiple = multiSelect, onMultiple = { setMultiple(!multiSelect) }, onRules = { showRules = true }, onChecking = { showChecking = true }, compact = true)
                 }
             } else {
                 DesktopPlayerLayout(
@@ -485,7 +485,7 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
                             // Reduce the panel height while keeping the small mode labels readable.
                             val inputFontScale = if (landscapePhone) 1f else 0.8f
                             CompositionLocalProvider(LocalDensity provides Density(density.density * inputScale, density.fontScale * inputFontScale / inputScale)) {
-                                SideCard("PLAY") { Controls(puzzle.size, effectiveMode, letters, ::toggleLetters, keyboardEnabled, ::toggleKeyboard, penActive, penColour, ::togglePen, digitCounts, ::setMode, { enter(it, effectiveMode) }, history.isNotEmpty(), redoStack.isNotEmpty(), ::undo, ::redo, checkRules || checkSolution, ::checkNow, onColourSettings = { colourSettings = it }, letterReplacements = letterReplacements, onEditLetter = { editingLetter = it }, automaticColours = automaticColours, multiple = multiSelect, onMultiple = { setMultiple(!multiSelect) }, onRules = { showRules = true }, onChecking = { showChecking = true }, compact = landscapePhone) }
+                                SideCard("PLAY") { Controls(effectiveMode, letters, ::toggleLetters, keyboardEnabled, ::toggleKeyboard, penActive, penColour, ::togglePen, digitCounts, ::setMode, { enter(it, effectiveMode) }, history.isNotEmpty(), redoStack.isNotEmpty(), ::undo, ::redo, checkRules || checkSolution, ::checkNow, onColourSettings = { colourSettings = it }, letterReplacements = letterReplacements, onEditLetter = { editingLetter = it }, automaticColours = automaticColours, multiple = multiSelect, onMultiple = { setMultiple(!multiSelect) }, onRules = { showRules = true }, onChecking = { showChecking = true }, compact = landscapePhone) }
                             }
                         },
                     )
@@ -1182,7 +1182,7 @@ private fun SideCard(label: String, content: @Composable ColumnScope.() -> Unit)
 }
 
 @Composable
-private fun Controls(gridSize: Int, mode: InputMode, letters: Boolean, onLetters: () -> Unit, keyboardEnabled: Boolean, onKeyboard: () -> Unit, penActive: Boolean, penColour: Int, onPen: () -> Unit, digitCounts: Map<Int, Int>, onMode: (InputMode) -> Unit, onNumber: (Int?) -> Unit, canUndo: Boolean, canRedo: Boolean, onUndo: () -> Unit, onRedo: () -> Unit, canCheck: Boolean, onCheck: () -> Unit, onColourSettings: (CellColour) -> Unit, letterReplacements: Map<Int, Int>, onEditLetter: (Int) -> Unit, automaticColours: Map<Int, AutomaticColourRule>, multiple: Boolean, onMultiple: () -> Unit, onRules: () -> Unit, onChecking: () -> Unit, compact: Boolean = false) {
+private fun Controls(mode: InputMode, letters: Boolean, onLetters: () -> Unit, keyboardEnabled: Boolean, onKeyboard: () -> Unit, penActive: Boolean, penColour: Int, onPen: () -> Unit, digitCounts: Map<Int, Int>, onMode: (InputMode) -> Unit, onNumber: (Int?) -> Unit, canUndo: Boolean, canRedo: Boolean, onUndo: () -> Unit, onRedo: () -> Unit, canCheck: Boolean, onCheck: () -> Unit, onColourSettings: (CellColour) -> Unit, letterReplacements: Map<Int, Int>, onEditLetter: (Int) -> Unit, automaticColours: Map<Int, AutomaticColourRule>, multiple: Boolean, onMultiple: () -> Unit, onRules: () -> Unit, onChecking: () -> Unit, compact: Boolean = false) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (compact) Column(Modifier.width(48.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             CompactAction("Undo", Glyph.Undo, onUndo, canUndo)
@@ -1192,7 +1192,7 @@ private fun Controls(gridSize: Int, mode: InputMode, letters: Boolean, onLetters
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Column(Modifier.heightIn(max = if (compact) 156.dp else 170.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                (if (letters && mode != InputMode.Colour) 10..35 else if (mode == InputMode.Colour) 1..9 else 1..gridSize).chunked(3).forEach { numbers ->
+                (if (letters && mode != InputMode.Colour) 10..35 else 1..9).chunked(3).forEach { numbers ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         numbers.forEach { number ->
                             val colour = if (mode == InputMode.Colour) CellColour.fromNumber(number) else null
@@ -1249,7 +1249,7 @@ private fun Controls(gridSize: Int, mode: InputMode, letters: Boolean, onLetters
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (compact) {
-                    FilledTonalButton(onLetters, Modifier.weight(1f).height(48.dp).semantics { contentDescription = "Switch numbers and letters" }, shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(0.dp)) { Text(if (letters) "A–Z" else "1–$gridSize") }
+                    FilledTonalButton(onLetters, Modifier.weight(1f).height(48.dp).semantics { contentDescription = "Switch numbers and letters" }, shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(0.dp)) { Text(if (letters) "A–Z" else "1–9") }
                     KeypadTool(letters, keyboardEnabled, onKeyboard, mode == InputMode.Colour, penActive, onPen, { onNumber(0) }, Modifier.weight(1f).height(48.dp), RoundedCornerShape(12.dp))
                     FilledTonalIconButton({ onNumber(null) }, Modifier.weight(1f).height(48.dp).semantics { contentDescription = if (mode == InputMode.Colour) "Erase colours" else "Erase" }, enabled = !penActive, shape = RoundedCornerShape(12.dp)) { AppIcon(Glyph.Erase) }
                 } else {
@@ -1261,7 +1261,7 @@ private fun Controls(gridSize: Int, mode: InputMode, letters: Boolean, onLetters
             }
         }
         Column(Modifier.width(if (compact) 60.dp else 72.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (!compact) FilledTonalButton(onLetters, Modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)) { Text(if (letters) "A–Z" else "1–$gridSize") }
+            if (!compact) FilledTonalButton(onLetters, Modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)) { Text(if (letters) "A–Z" else "1–9") }
             InputMode.entries.forEach { item -> val active = item == mode
                 Surface(Modifier.fillMaxWidth().height(if (compact) 48.dp else 52.dp).semantics { selected = active }.clickable { onMode(item) }, shape = RoundedCornerShape(10.dp), color = if (active) Moss else Color(0xFFF0F1EA)) {
                     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {

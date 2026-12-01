@@ -51,7 +51,17 @@ class GridSizeTest {
         assertEquals((0..5).map { CellPosition(5, it) }.toSet(), boardCellsAlongSegment(.01f, .92f, .99f, .92f, true, 6))
         assertEquals(setOf(CellPosition(4, 4), CellPosition(4, 5), CellPosition(5, 4), position),
             six.copy(fogLights = emptySet()).litCells(cells))
-        assertEquals(cells, applyInput(cells, setOf(position), InputMode.Digit, 9))
+    }
+
+    @Test fun smallGridsAcceptAllDigitsAndPencilMarks() {
+        val selected = setOf(CellPosition(5, 5))
+        val cells = six.startingCells()
+
+        for (number in 0..9) {
+            assertEquals(number, applyInput(cells, selected, InputMode.Digit, number).last().value)
+            assertEquals(setOf(number), applyInput(cells, selected, InputMode.Corner, number).last().cornerNotes)
+            assertEquals(setOf(number), applyInput(cells, selected, InputMode.Centre, number).last().centreNotes)
+        }
     }
 
     @Test fun smallBoardGeometryAndOutsideCluesUseGridEdges() {
