@@ -55,7 +55,6 @@ internal fun cleanCornerNotes(
 
 /** Toggle shared notes or colours consistently across the selection. */
 internal fun applyInput(cells: List<CellState>, selected: Set<CellPosition>, mode: InputMode, number: Int?): List<CellState> {
-    if (mode != InputMode.Colour && number != null && number in 1..9 && number > gridSize(cells)) return cells
     if (mode == InputMode.Colour) {
         if (number != null && CellColour.fromNumber(number) == null) return cells
         val addColour = selected.any { number !in cells[it.index(gridSize(cells))].colours }
