@@ -18,7 +18,7 @@ kotlin-wrappers = "2026.11.5"
 kotlinx-coroutines = "1.11.0"
 kotlinx-serialization = "1.13.0"
 ktor = "3.6.2"
-material3 = "1.13.0-rc01"
+material3 = "1.13.0"
 
 [libraries]
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
