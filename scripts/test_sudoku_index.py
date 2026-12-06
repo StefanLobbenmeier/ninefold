@@ -132,6 +132,66 @@ class SudokuIndexTest(unittest.TestCase):
         self.assertEqual(2, len(again["entries"]))
         self.assertEqual(42, again["entries"][0]["metadata"]["extension"])
 
+    def test_backfill_walks_one_window_at_a_time_and_counts_older_uploads(self):
+        source = {**SOURCE, "feedUrl": "https://example.test/feed?channel_id=synthetic"}
+        def item(video_id, published):
+            return {"contentDetails": {"videoId": video_id, "videoPublishedAt": published},
+                    "snippet": {"title": "Synthetic", "description": "https://sudokupad.app/one"}}
+
+        first = {"items": [item("aaaaaaaaaaa", "2026-10-10T00:00:00Z")], "nextPageToken": "next"}
+        second = {"items": [item("bbbbbbbbbbb", "2026-09-10T00:00:00Z")], "pageInfo": {"totalResults": 2}}
+        channels = {"items": [{"contentDetails": {"relatedPlaylists": {"uploads": "synthetic-uploads"}}}]}
+        fetch = mock.Mock(side_effect=[channels, first, second] * 2)
+        entries, progress = publisher.backfill_source(source, "synthetic", {}, "2026-10-20T00:00:00Z", fetch)
+        self.assertEqual(["aaaaaaaaaaa"], [entry["metadata"]["youtubeVideoId"] for entry in entries])
+        self.assertEqual({"before": "2026-09-20T00:00:00Z", "unscannedVideosEstimate": 1}, progress)
+        entries, progress = publisher.backfill_source(source, "synthetic", progress, "2026-10-21T00:00:00Z", fetch)
+        self.assertEqual(["bbbbbbbbbbb"], [entry["metadata"]["youtubeVideoId"] for entry in entries])
+        self.assertTrue(progress["complete"])
+
+    def test_stale_playlist_cursor_restarts_without_advancing_the_window(self):
+        source = {**SOURCE, "feedUrl": "https://example.test/feed?channel_id=synthetic"}
+        cursor = {"before": "2026-09-20T00:00:00Z", "pageToken": "expired", "pageOffset": 50}
+        channels = {"items": [{"contentDetails": {"relatedPlaylists": {"uploads": "synthetic-uploads"}}}]}
+        video = {"contentDetails": {"videoId": "aaaaaaaaaaa", "videoPublishedAt": "2026-09-01T00:00:00Z"},
+                 "snippet": {"title": "Synthetic", "description": "https://sudokupad.app/one"}}
+        fetch = mock.Mock(side_effect=[channels, RuntimeError("YouTube Data API returned HTTP 400"), {"items": [video]}])
+        entries, progress = publisher.backfill_source(source, "synthetic", cursor, "2026-10-21T00:00:00Z", fetch)
+        self.assertIn("pageToken=expired", fetch.call_args_list[1].args[0])
+        self.assertNotIn("pageToken", fetch.call_args_list[2].args[0])
+        self.assertEqual(["https://sudokupad.app/one"], [entry["puzzleUrl"] for entry in entries])
+        self.assertEqual("2026-08-21T00:00:00Z", progress["before"])
+
+    def test_archive_preserves_bytes_and_reanalyzes_only_when_needed(self):
+        entries = publisher.youtube_entries(SOURCE, feed(
+            video("aaaaaaaaaaa", "https://sudokupad.app/one?setting=1 https://sudokupad.app/two"),
+            video("bbbbbbbbbbb", "https://sudokupad.app/one"),
+        ))
+        index = {"generatedAt": "2026-10-15", "entries": entries}
+        raw = b'{ "fixture": true }\n'
+        fetch = mock.Mock(side_effect=[raw, OSError("Temporary failure"), raw])
+        analyze = mock.Mock(side_effect=lambda _, paths: {path: {"rules": ["Fog"]} for path in paths})
+        state = {}
+        with tempfile.TemporaryDirectory() as directory:
+            output = pathlib.Path(directory)
+            path = publisher.puzzle_path("https://sudokupad.app/one")
+            result = publisher.archive_puzzles(index, output, state, "v1", fetch, analyze)
+            self.assertEqual(raw, (output / path).read_bytes())
+            self.assertEqual(["aaaaaaaaaaa"], state["pendingVideoIds"])
+            self.assertEqual(2, len(result["entries"]))
+            self.assertEqual("https://sudokupad.app/one?setting=1", result["entries"][0]["originalPuzzleUrl"])
+            self.assertEqual(path, result["entries"][0]["puzzlePath"])
+            self.assertEqual(["Fog"], result["entries"][0]["rules"])
+
+            publisher.archive_puzzles(index, output, state, "v1", fetch, analyze)
+            self.assertEqual(0, state["pendingVideoCount"])
+            self.assertEqual(2, analyze.call_count)
+            publisher.archive_puzzles(index, output, state, "v1", fetch, analyze)
+            self.assertEqual(2, analyze.call_count)
+            publisher.archive_puzzles(index, output, state, "v2", fetch, analyze)
+            self.assertEqual(2, len(analyze.call_args.args[1]))
+            self.assertEqual(3, fetch.call_count)
+
     def test_resources_are_equivalent_and_version_is_checked(self):
         index = publisher.merge_index({}, [SOURCE], [], "2026-10-12T00:00:00Z")
         with tempfile.TemporaryDirectory() as directory:

@@ -326,9 +326,18 @@ class SudokuPadImportTest {
         assertEquals(false, disabled.antiKnight)
     }
 
-    @Test fun fetchesFromCorsEndpointAndPreservesNamespacedPathSeparators() = runTest {
+    @Test fun recognizesPublishedRulesFromArtworkAndRuleText() {
+        val puzzle = parseSudokuPadPayload(SudokuFixtures.sudokuPadPayload(properties =
+            """"metadata":{"rules":"Green lines are German whispers. Orange lines are Dutch whispers."},
+                "foglight":[[0,0]],"cages":[{"cells":[[0,0],[0,1]],"value":8}],
+                "overlays":[{"center":[0.5,1],"width":0.5,"height":0.5,"text":"V"}]"""))
+        assertEquals(setOf(CatalogRule.Fog, CatalogRule.XV, CatalogRule.KillerCages,
+            CatalogRule.GermanWhispers, CatalogRule.DutchWhispers), puzzle.catalogRules())
+    }
+
+    @Test fun fetchesNamespacedPuzzleFromArchive() = runTest {
         val engine = MockEngine { request ->
-            assertEquals("https://sudokupad.svencodes.com/ctclegacy/test-setter/test-puzzle", request.url.toString())
+            assertEquals("https://stefanlobbenmeier.github.io/sudoku-index/puzzles/dGVzdC1zZXR0ZXIvdGVzdC1wdXp6bGU.json", request.url.toString())
             respond(SudokuFixtures.sudokuPadPayload(properties = """"metadata":{"title":"Fetched puzzle"}"""))
         }
         val client = HttpClient(engine)
@@ -395,7 +404,7 @@ class SudokuPadImportTest {
         val client = HttpClient(MockEngine { respond("Not found", HttpStatusCode.NotFound) })
         try {
             val error = assertFailsWith<IllegalArgumentException> { importSudokuPadPuzzle("missing", client) }
-            assertEquals("SudokuPad returned 404 for this puzzle.", error.message)
+            assertEquals("This puzzle is not in the Ninefold catalog.", error.message)
         } finally { client.close() }
     }
 

@@ -44,9 +44,13 @@ internal fun CatalogFilters(
     count: Int, total: Int, progress: CatalogProgress, difficulty: CatalogDifficulty,
     onProgress: (CatalogProgress) -> Unit, onDifficulty: (CatalogDifficulty) -> Unit, onReset: () -> Unit,
     summary: String? = null,
+    availableRules: Set<String> = emptySet(),
+    selectedRules: Set<String> = emptySet(),
+    onRule: (String) -> Unit = {},
+
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val active = (if (progress != CatalogProgress.All) 1 else 0) + (if (difficulty != CatalogDifficulty.All) 1 else 0)
+    val active = (if (progress != CatalogProgress.All) 1 else 0) + (if (difficulty != CatalogDifficulty.All) 1 else 0) + selectedRules.size
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         FlowRow(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
             Text(if (active == 0) "$total puzzles" else "$count of $total puzzles",
@@ -60,6 +64,10 @@ internal fun CatalogFilters(
                 Text(if (active == 0) "Filters" else "Filters · $active")
             }
             DropdownMenu(expanded, onDismissRequest = { expanded = false }, modifier = Modifier.widthIn(max = 320.dp)) {
+                if (active > 0) {
+                    DropdownMenuItem(text = { Text("Clear filters") }, onClick = onReset)
+                    HorizontalDivider()
+                }
                 Text("Progress", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium)
                 CatalogProgress.entries.forEach { option ->
                     FilterOption(option.label, progress == option) { onProgress(option) }
@@ -72,9 +80,16 @@ internal fun CatalogFilters(
                 CatalogDifficulty.entries.forEach { option ->
                     FilterOption(option.label, difficulty == option) { onDifficulty(option) }
                 }
-                if (active > 0) {
+                val rules = CatalogRule.entries.filter {
+                    it.ordinal <= CatalogRule.KillerCages.ordinal || it.name in availableRules || it.name in selectedRules
+                }
+                if (rules.isNotEmpty()) {
                     HorizontalDivider()
-                    DropdownMenuItem(text = { Text("Clear filters") }, onClick = onReset)
+                    Text("Rules · match all selected", Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.labelMedium)
+                    rules.forEach { rule ->
+                        FilterOption(rule.label, rule.name in selectedRules) { onRule(rule.name) }
+                    }
                 }
             }
         }

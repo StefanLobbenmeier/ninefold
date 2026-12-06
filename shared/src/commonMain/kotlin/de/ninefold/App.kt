@@ -128,6 +128,7 @@ fun App(
         override fun write(payload: String) = storage.write("ninefold.sudoku-index.v1", payload)
     } }
     val games = remember(storage) { GameRepository(storage) }
+    val catalogDownloadScope = rememberCoroutineScope()
     MaterialTheme(
         colorScheme = lightColorScheme(primary = Moss, onPrimary = Color.White, primaryContainer = Sage, onPrimaryContainer = Moss, secondary = Moss, secondaryContainer = Sage, onSecondaryContainer = Moss, background = Paper, surface = Color.White, onSurface = Ink, onSurfaceVariant = Color(0xFF68756D), outline = Color(0xFFC6CEC5), error = ErrorRed),
         typography = Typography(),
@@ -143,7 +144,7 @@ fun App(
         var showStorage by remember { mutableStateOf(false) }
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (current == null) screenState.SaveableStateProvider("catalog") { SudokuCatalog(repository, games, rememberCoroutineScope(), appUpdateState, onApplyUpdate, browseTab, { browseTab = it }) { activePuzzle = it } }
+                if (current == null) screenState.SaveableStateProvider("catalog") { SudokuCatalog(repository, games, catalogDownloadScope, appUpdateState, onApplyUpdate, browseTab, { browseTab = it }) { activePuzzle = it } }
                 else key(current) { SudokuApp(current, games, shareBaseUrl) { activePuzzle = null } }
             }
             shareError?.let { message -> AlertDialog(
@@ -1460,7 +1461,7 @@ private fun RulesDialog(puzzle: Puzzle, starting: Boolean, paused: Boolean = fal
             if (puzzle.solution == null) Text("Note: This puzzle does not have solution checking.", Modifier.padding(top = 8.dp))
             if (puzzle.videoUrl != null || puzzle.sourceUrl != null) HorizontalDivider(Modifier.padding(vertical = 8.dp))
             puzzle.videoUrl?.let { url -> TextButton({ uriHandler.openUri(url) }) { Text(puzzle.videoTitle?.let { "Featured in video: \"$it\"" } ?: "Watch source video") } }
-            puzzle.sourceUrl?.let { url -> TextButton({ uriHandler.openUri(url) }) { Text("Open original SudokuPad") } }
+            (puzzle.originalSourceUrl ?: puzzle.sourceUrl)?.let { url -> TextButton({ uriHandler.openUri(url) }) { Text("Open original SudokuPad") } }
             if (paused) Text("Game paused. Your timer resumes when you close the rules.", color = Color.Gray, fontSize = 12.sp)
             if (starting) Text("Your timer starts when you tap Okay.", color = Color.Gray, fontSize = 12.sp)
         } }, shape = RoundedCornerShape(22.dp),

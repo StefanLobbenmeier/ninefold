@@ -10,6 +10,7 @@ private object DesktopAppStorage : AppStorage {
     private fun path(key: String): Path = directory.resolve(MessageDigest.getInstance("SHA-256")
         .digest(key.toByteArray()).joinToString("") { "%02x".format(it) } + ".json")
     override fun read(key: String): String? = path(key).takeIf(Files::exists)?.let(Files::readString)
+    override fun remove(key: String) { Files.deleteIfExists(path(key)) }
     override fun write(key: String, payload: String) {
         Files.createDirectories(directory)
         val temporary = Files.createTempFile(directory, "save-", ".tmp")

@@ -149,8 +149,34 @@ class GamePersistenceTest {
         reopened.prepare(entries, this, downloadMissing = false)
         advanceUntilIdle()
         assertEquals(DownloadStatus.Ready, reopened.statuses["1"])
-        assertEquals(DownloadStatus.Failed, reopened.statuses["2"])
+        assertEquals(DownloadStatus.Available, reopened.statuses["2"])
         assertEquals(puzzle, reopened.fetchPuzzle(entries.first()))
+    }
+
+    @Test fun catalogCacheIsBoundedAcrossDownloadsAndReopening() = runTest {
+        val storage = MemoryAppStorage()
+        val entries = (1..102).map {
+            SudokuIndexEntry("$it", "Puzzle $it", "Test", "2026-10-12", "https://sudokupad.app/synthetic-$it")
+        }
+        val requests = mutableListOf<String>()
+        val repository = GameRepository(storage, fetchPuzzleData = {
+            requests += it
+            SudokuFixtures.empty.copy(sourceUrl = it)
+        })
+        val solved = SudokuFixtures.classic.copy(sourceUrl = entries.first().puzzleUrl)
+        repository.saveGame(SavedGame(solved, solved.startingCells(), started = true, markedDone = true))
+        repository.prepare(entries, this)
+        advanceUntilIdle()
+        assertEquals(entries.drop(1).take(100).map { it.puzzleUrl }, requests)
+        assertEquals(DownloadStatus.Available, repository.statuses[entries.last().id])
+
+        repository.fetchPuzzle(entries.last())
+        val reopened = GameRepository(storage)
+        reopened.prepare(entries, this, downloadMissing = false)
+        assertEquals(100, storage.entries().keys.count { it.startsWith("ninefold.puzzle.") })
+        assertEquals(DownloadStatus.Available, reopened.statuses[entries[1].id])
+        assertEquals(DownloadStatus.Ready, reopened.statuses[entries.last().id])
+        assertEquals(solved, reopened.game(solved)?.puzzle)
     }
 
     @Test fun savedGameCanOpenFromCatalogWithoutSeparateDownloadRecord() = runTest {
@@ -344,13 +370,13 @@ class GamePersistenceTest {
         assertEquals(game, reopened.game(original))
     }
 
-    @Test fun failedCacheWriteRollsBackReimportedGame() = runTest {
+    @Test fun failedGameWriteKeepsThePreviousImport() = runTest {
         val memory = MemoryAppStorage()
-        var failCache = false
+        var failGameWrite = false
         val storage = object : AppStorage {
             override fun read(key: String) = memory.read(key)
             override fun write(key: String, payload: String) {
-                if (failCache && key.startsWith("ninefold.puzzle.")) error("Storage full")
+                if (failGameWrite && key.startsWith("ninefold.game.")) error("Storage full")
                 memory.write(key, payload)
             }
         }
@@ -359,7 +385,7 @@ class GamePersistenceTest {
         val original = repository.fetchPuzzle(entry) { SudokuFixtures.classic.copy(sourceUrl = entry.puzzleUrl) }
         val game = SavedGame(original, original.startingCells(), true)
         repository.saveGame(game)
-        failCache = true
+        failGameWrite = true
         assertFailsWith<IllegalStateException> {
             repository.reimportPuzzle(entry.puzzleUrl) { original.copy(title = "Replacement") }
         }

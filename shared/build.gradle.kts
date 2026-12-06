@@ -124,3 +124,10 @@ tasks.register<JavaExec>("importAudit") {
     classpath = files(auditCompilation.output.allOutputs, auditCompilation.runtimeDependencyFiles)
     args(providers.gradleProperty("auditLinks").getOrElse(""), providers.gradleProperty("auditOutput").getOrElse(""))
 }
+
+tasks.register<JavaExec>("analyzeCatalog") {
+    dependsOn("jvmMainClasses")
+    mainClass.set("de.ninefold.CatalogAnalysisKt")
+    classpath = files(auditCompilation.output.allOutputs, auditCompilation.runtimeDependencyFiles)
+    args(providers.gradleProperty("catalogDirectory").getOrElse(""), providers.gradleProperty("catalogManifest").getOrElse(""))
+}

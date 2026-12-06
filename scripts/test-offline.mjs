@@ -61,7 +61,7 @@ function worker(release, caches, network, workerScope = scope, windows = []) {
     const requests = [];
     let activations = 0;
     vm.runInNewContext(release.source, {
-        URL, Response, Uint8Array, crypto: webcrypto, caches, MessageChannel, setTimeout, clearTimeout,
+        URL, Response, AbortSignal, Uint8Array, crypto: webcrypto, caches, MessageChannel, setTimeout, clearTimeout,
         fetch: async (...args) => { requests.push(args); return network(...args); },
         self: {
             clients: { matchAll: async () => windows },
@@ -201,16 +201,24 @@ test('a missing cached shell does not fall through to an incompatible online ver
 });
 
 
-test('explicit puzzle reimports bypass saved responses and leave the offline cache intact', async () => {
+test('catalog falls back offline and legacy remote puzzle responses are pruned', async () => {
     const caches = storage();
     const data = await caches.open('ninefold-offline-data-v1');
-    const url = 'https://sudokupad.svencodes.com/ctclegacy/test';
-    await data.put(url, new Response('old puzzle'));
-    const active = worker(old, caches, () => { throw new Error('Should pass through to browser fetch'); });
-    assert.equal(await active.dispatch('fetch', { method: 'GET', mode: 'cors', url: url + '?reimport=123' }), undefined);
-    const saved = await active.dispatch('fetch', { method: 'GET', mode: 'cors', url });
-    assert.equal(await saved.text(), 'old puzzle');
-    assert.equal(caches.entries.get('ninefold-offline-data-v1').size, 1);
+    const legacy = 'https://sudokupad.svencodes.com/ctclegacy/test';
+    const index = 'https://stefanlobbenmeier.github.io/sudoku-index/index.json';
+    const puzzle = 'https://stefanlobbenmeier.github.io/sudoku-index/puzzles/dGVzdA.json';
+    const catalog = { schemaVersion: 1, entries: [], sources: [] };
+    await data.put(legacy, new Response('old puzzle'));
+    const online = worker(old, caches, () => Response.json(catalog));
+    await online.dispatch('activate');
+    assert.equal(await data.match(legacy), undefined);
+    const request = { method: 'GET', mode: 'cors', url: index };
+    assert.deepEqual(await (await online.dispatch('fetch', request)).json(), catalog);
+    const offline = worker(old, caches, () => { throw new Error('Offline'); });
+    const saved = await offline.dispatch('fetch', request);
+    assert.deepEqual(await saved.json(), catalog);
+    assert.equal(saved.headers.get('X-Ninefold-Saved-Index'), 'true');
+    assert.equal(await offline.dispatch('fetch', { ...request, url: puzzle }), undefined);
 });
 
 test('a running app can withhold automatic activation until explicit acceptance', async () => {
