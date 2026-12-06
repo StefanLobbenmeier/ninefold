@@ -1,8 +1,8 @@
 name: Clean up PR previews
 
 on:
-  pull_request_target:
-    types: [closed]
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -19,7 +19,7 @@ jobs:
       cancel-in-progress: false
       queue: max
     steps:
-      # Only check out the deployment branch, including on fork PR close events.
+      # Prune the published files directly on the deployment branch.
       - name: Checkout Pages branch
         uses: actions/checkout@v7
         with:
