@@ -1,5 +1,5 @@
 // Replaced by prepare-offline-release.py after the production distribution is built.
-const RELEASE = {"version":"69729ee516084269dd8a2009fb0896afda8a389eeefce12ea31444d6336fae30","assets":[{"path":"6c56c39d16176f79727d.wasm","sha256":"53150ae84bf182a4584e868620b46867485b7874a83a7ecd9f208f96e4280acc"},{"path":"731.js","sha256":"d40adb41bd6c1d1fa2c4bc66041f20ece721410f512c5df4b1a119adb0a4b44c"},{"path":"apple-touch-icon.png","sha256":"dc0f3d482b254c410324d10828e06cd3803c0aaa8070c21fcc7d3dad5f927bb1"},{"path":"composeResources/ninefold.shared.generated.resources/drawable/compose-multiplatform.xml","sha256":"8db35d9bcb1ad5b0e61fa2fd73bb0dc6180eac708f1dd8a22860acc3cdbcec3b"},{"path":"composeResources/ninefold.shared.generated.resources/drawable/ninefold_icon.png","sha256":"6f460b1923584c698f5e71368987f54a0f281c56b2dfb69c4548aa3763d8bf7c"},{"path":"external-links.js","sha256":"4d5efa1d7193a6e02c3e5270354196e29aaf1eacc5a56d594e7104a3f34e4d47"},{"path":"favicon.ico","sha256":"e02e52ef8c95faea36e4c0f2c0a85057bacbd2833779dbad25b550cadcc05d4a"},{"path":"icons/icon-192.png","sha256":"4cb6d09f6006c2ec99312cd4285612f780abf0c162f8b70cc12e64b33fdea735"},{"path":"icons/icon-512.png","sha256":"9b967d942b5a41f9dd85a8a058f6f388b2f5c96d1dd4cd003764a8c0a37965b3"},{"path":"icons/icon-maskable-192.png","sha256":"abf42172e804b0ebfd493b900506e8435ad862e4cd882b6c8b3aa03651357afc"},{"path":"icons/icon-maskable-512.png","sha256":"caf90b19802fa96280138507a8cf356d715898a8f5d9cadb8bfa82dcac9b5724"},{"path":"index.html","sha256":"5d08d1c6ad6af6aaf3f94f21e36848f8ee0429d464f1cafeb762976535a0fd1e"},{"path":"js-skiko-reexport-symbols.mjs","sha256":"38a1e06b266f53b9d5b26561ef4620e807cbf9f192344f9e743bbb9d70573814"},{"path":"manifest.webmanifest","sha256":"420322e28bf6574eebac32c461edf49bd863b3d48cd6233787e314e0e3730448"},{"path":"offline.js","sha256":"8f770fe8d5337081b431628acb3ca984c8b623e4019a3c6576c4d1a0d6fb4db0"},{"path":"skiko.mjs","sha256":"b8962ce158037b2930e0a976133c38ae3cd836cbf2c0426cec19fb6c95a76512"},{"path":"skiko.wasm","sha256":"53150ae84bf182a4584e868620b46867485b7874a83a7ecd9f208f96e4280acc"},{"path":"skikod8.mjs","sha256":"ac3b2e8bb0be4b0190208515bda57cfae7bf594ac4b68eb10964c0a41c258eec"},{"path":"styles.css","sha256":"adeed4cf2e4f76faf945f1f0adf8a05fce135eb43b383a06ee336aa936ff9e5c"},{"path":"viewport-recovery.js","sha256":"bb56029da96cb47921d2a1ed8159cfd4b4e566203475617292f34b56ea45acc0"},{"path":"webApp.js","sha256":"7becdcda8d09b788e65214dca3632cb3c0a6f4e08779db0c689aa1ed419b3240"}]};
+const RELEASE = {"version":"3059c10a2b32e21e403c81fcf348f2b34f103174e1571842a40a69c1751cb7c3","assets":[{"path":"6c56c39d16176f79727d.wasm","sha256":"53150ae84bf182a4584e868620b46867485b7874a83a7ecd9f208f96e4280acc"},{"path":"731.js","sha256":"d40adb41bd6c1d1fa2c4bc66041f20ece721410f512c5df4b1a119adb0a4b44c"},{"path":"apple-touch-icon.png","sha256":"dc0f3d482b254c410324d10828e06cd3803c0aaa8070c21fcc7d3dad5f927bb1"},{"path":"composeResources/ninefold.shared.generated.resources/drawable/compose-multiplatform.xml","sha256":"8db35d9bcb1ad5b0e61fa2fd73bb0dc6180eac708f1dd8a22860acc3cdbcec3b"},{"path":"composeResources/ninefold.shared.generated.resources/drawable/ninefold_icon.png","sha256":"6f460b1923584c698f5e71368987f54a0f281c56b2dfb69c4548aa3763d8bf7c"},{"path":"external-links.js","sha256":"4d5efa1d7193a6e02c3e5270354196e29aaf1eacc5a56d594e7104a3f34e4d47"},{"path":"favicon.ico","sha256":"e02e52ef8c95faea36e4c0f2c0a85057bacbd2833779dbad25b550cadcc05d4a"},{"path":"icons/icon-192.png","sha256":"4cb6d09f6006c2ec99312cd4285612f780abf0c162f8b70cc12e64b33fdea735"},{"path":"icons/icon-512.png","sha256":"9b967d942b5a41f9dd85a8a058f6f388b2f5c96d1dd4cd003764a8c0a37965b3"},{"path":"icons/icon-maskable-192.png","sha256":"abf42172e804b0ebfd493b900506e8435ad862e4cd882b6c8b3aa03651357afc"},{"path":"icons/icon-maskable-512.png","sha256":"caf90b19802fa96280138507a8cf356d715898a8f5d9cadb8bfa82dcac9b5724"},{"path":"index.html","sha256":"5d08d1c6ad6af6aaf3f94f21e36848f8ee0429d464f1cafeb762976535a0fd1e"},{"path":"js-skiko-reexport-symbols.mjs","sha256":"38a1e06b266f53b9d5b26561ef4620e807cbf9f192344f9e743bbb9d70573814"},{"path":"manifest.webmanifest","sha256":"420322e28bf6574eebac32c461edf49bd863b3d48cd6233787e314e0e3730448"},{"path":"offline.js","sha256":"8f770fe8d5337081b431628acb3ca984c8b623e4019a3c6576c4d1a0d6fb4db0"},{"path":"skiko.mjs","sha256":"b8962ce158037b2930e0a976133c38ae3cd836cbf2c0426cec19fb6c95a76512"},{"path":"skiko.wasm","sha256":"53150ae84bf182a4584e868620b46867485b7874a83a7ecd9f208f96e4280acc"},{"path":"skikod8.mjs","sha256":"ac3b2e8bb0be4b0190208515bda57cfae7bf594ac4b68eb10964c0a41c258eec"},{"path":"styles.css","sha256":"adeed4cf2e4f76faf945f1f0adf8a05fce135eb43b383a06ee336aa936ff9e5c"},{"path":"viewport-recovery.js","sha256":"bb56029da96cb47921d2a1ed8159cfd4b4e566203475617292f34b56ea45acc0"},{"path":"webApp.js","sha256":"d5dfeca77fdbdf8e9040781e740395e47d35296716996ebebcfb9d4142815610"}]};
 const scope = new URL(self.registration.scope);
 // CacheStorage is shared by every worker on this origin, including PR previews.
 const APP_CACHE_PREFIX = `ninefold-app-${encodeURIComponent(scope.href)}:`;
@@ -7,6 +7,10 @@ const APP_CACHE = APP_CACHE_PREFIX + RELEASE?.version;
 const THUMBNAIL_CACHE = 'ninefold-thumbnails-v1';
 const MAX_THUMBNAILS = 200;
 const DATA_CACHE = 'ninefold-offline-data-v1';
+const INDEX_URL = 'https://stefanlobbenmeier.github.io/sudoku-index/index.json';
+const isLegacyPuzzle = url =>
+    (url.origin === 'https://sudokupad.svencodes.com' && url.pathname.startsWith('/ctclegacy/')) ||
+    (url.origin === 'https://sudokupad.app' && url.pathname.startsWith('/api/puzzle/'));
 const assetUrls = new Set((RELEASE?.assets || []).map(asset => new URL(asset.path, scope).href));
 const isFontAsset = url => url.origin === 'https://fonts.gstatic.com';
 
@@ -56,6 +60,10 @@ self.addEventListener('activate', event => {
     event.waitUntil((async () => {
         // skipWaiting can activate while pages still use the previous worker.
         // Keep their assets until a later activation with no open app windows.
+        const data = await caches.open(DATA_CACHE);
+        for (const key of await data.keys()) {
+            if (isLegacyPuzzle(new URL(key.url ?? key))) await data.delete(key);
+        }
         const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
         if (windows.some(client => client.url.startsWith(scope.href))) return;
         for (const name of await caches.keys()) {
@@ -96,12 +104,29 @@ self.addEventListener('fetch', event => {
         })());
         return;
     }
-    const puzzle = (url.origin === 'https://sudokupad.svencodes.com' && url.pathname.startsWith('/ctclegacy/')) ||
-        (url.origin === 'https://sudokupad.app' && url.pathname.startsWith('/api/puzzle/'));
-    // Explicit reimports must reach the network and must not accumulate nonce cache entries.
-    if (puzzle && url.searchParams.has('reimport')) return;
+    if (url.href === INDEX_URL) {
+        event.respondWith((async () => {
+            const cache = await caches.open(DATA_CACHE);
+            try {
+                const response = await fetch(event.request, { signal: AbortSignal.timeout(8000) });
+                if (response.ok) {
+                    const index = await response.clone().json().catch(() => null);
+                    if (index?.schemaVersion === 1 && Array.isArray(index.entries) && Array.isArray(index.sources)) {
+                        try { await cache.put(INDEX_URL, response.clone()); } catch { /* Cache may be full. */ }
+                        return response;
+                    }
+                }
+            } catch { /* Fall back to the last downloaded index. */ }
+            const saved = await cache.match(INDEX_URL);
+            if (!saved) return new Response('Puzzle index unavailable', { status: 503 });
+            return new Response(saved.body, {
+                headers: { 'Content-Type': 'application/json', 'X-Ninefold-Saved-Index': 'true' },
+            });
+        })());
+        return;
+    }
     const thumbnail = url.origin === 'https://i.ytimg.com' && /^\/vi\/[A-Za-z0-9_-]{11}\/[A-Za-z0-9_-]+\.jpg$/.test(url.pathname);
-    if (!puzzle && !isFontAsset(url) && !thumbnail) return;
+    if (!isFontAsset(url) && !thumbnail) return;
     event.respondWith((async () => {
         const cache = await caches.open(thumbnail ? THUMBNAIL_CACHE : DATA_CACHE);
         const saved = await cache.match(event.request);
