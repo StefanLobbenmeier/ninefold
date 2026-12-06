@@ -10,6 +10,10 @@ on:
       - 'scripts/update-sudoku-index.py'
       - 'scripts/index-sources.json'
       - 'scripts/test_sudoku_index.py'
+      - 'shared/src/commonMain/kotlin/**'
+      - 'shared/src/jvmMain/kotlin/de/ninefold/CatalogAnalysis.kt'
+      - 'shared/build.gradle.kts'
+      - 'gradle/libs.versions.toml'
       - '.github/workflows/sudoku-index.yml'
 
 permissions:
@@ -39,6 +43,15 @@ jobs:
           path: index-site
           ssh-key: ${{ secrets.SUDOKU_INDEX_DEPLOY_KEY }}
 
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
       - name: Refresh index resources
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
@@ -49,7 +62,8 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add index.json index.js .nojekyll
+          git add index.json index.js import-state.json .nojekyll
+          if [ -d puzzles ]; then git add puzzles; fi
           if ! git diff --cached --quiet; then
             git commit -m 'Refresh sudoku index'
             git push origin HEAD:gh-pages

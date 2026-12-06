@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Refresh a source-neutral SudokuPad index and retain previously discovered entries."""
 import argparse
+import base64
+import hashlib
+import http.client
 import datetime as dt
 import json
 import logging
@@ -9,6 +12,8 @@ import urllib.error
 import urllib.parse
 import pathlib
 import re
+import subprocess
+import tempfile
 import urllib.request
 import xml.etree.ElementTree as ET
 
@@ -40,19 +45,20 @@ def youtube_entries(source: dict, payload: bytes) -> list[dict]:
 
 def video_entries(source: dict, video_id: str, title: str, description: str, published: str) -> list[dict]:
     entries = []
-    puzzle_ids = []
+    puzzle_ids = {}
     for url in re.findall(r"https?://(?:www\.)?sudokupad\.app/[^\s<>\"']+", description, re.I):
         puzzle_id = re.split(r"[?#]", re.sub(r"^https?://(?:www\.)?sudokupad\.app/", "", url, flags=re.I))[0]
         puzzle_id = puzzle_id.rstrip(".,;)]!").strip("/").removeprefix("api/puzzle/")
-        if re.fullmatch(r"[A-Za-z0-9_./-]+", puzzle_id) and ".." not in puzzle_id:
-            puzzle_ids.append(puzzle_id)
-    for puzzle_id in dict.fromkeys(puzzle_ids):
+        if valid_puzzle_id(puzzle_id):
+            puzzle_ids.setdefault(puzzle_id, url.rstrip(".,;)]!"))
+    for puzzle_id, original_url in puzzle_ids.items():
         entries.append({
             "id": f"{source['id']}:{video_id}:{puzzle_id}",
             "sourceId": source["id"],
             "title": title,
             "publishedAt": published,
             "puzzleUrl": f"https://sudokupad.app/{puzzle_id}",
+            "originalPuzzleUrl": original_url,
             "links": [{"role": "walkthrough", "mediaType": "video", "url": f"https://www.youtube.com/watch?v={video_id}"}],
             "metadata": {"youtubeVideoId": video_id, "thumbnailUrl": f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"},
         })
@@ -152,10 +158,163 @@ def merge_index(previous: dict, sources: list[dict], updates: list[dict], genera
 
 def write_resources(index: dict, output: pathlib.Path) -> None:
     output.mkdir(parents=True, exist_ok=True)
-    data = json.dumps(index, ensure_ascii=True, indent=2) + "\n"
+    data = json.dumps(index, ensure_ascii=True, separators=(",", ":")) + "\n"
     (output / "index.json").write_text(data, encoding="utf-8")
     (output / "index.js").write_text("globalThis.sudokuIndex = JSON.parse(" + json.dumps(data) + ");\n", encoding="utf-8")
     (output / ".nojekyll").touch()
+
+
+def backfill_source(source, api_key, progress, now, fetch=None):
+    """Scan one 30-day window and keep an overlapping playlist page for the next run."""
+    if progress.get("complete"):
+        return [], progress
+    fetch = fetch or request_json
+    upper = progress.get("before", now)
+    lower = utc_timestamp((dt.datetime.fromisoformat(upper.replace("Z", "+00:00")) - dt.timedelta(days=30)).isoformat())
+
+    def request(resource, **params):
+        query = urllib.parse.urlencode({**params, "key": api_key})
+        return fetch("https://www.googleapis.com/youtube/v3/" + resource + "?" + query)
+
+    channel = urllib.parse.parse_qs(urllib.parse.urlsplit(source["feedUrl"]).query)["channel_id"][0]
+    uploads = request("channels", part="contentDetails", id=channel)["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"]
+
+    def item_date(item):
+        date = item["snippet"].get("publishedAt") or item["contentDetails"].get("videoPublishedAt")
+        return utc_timestamp(date) if date else None
+
+    token = progress.get("pageToken", "")
+    scanned = progress.get("pageOffset", 0)
+    previous_page = (token, scanned)
+    resuming = bool(token)
+    entries = []
+    while True:
+        params = {"pageToken": token} if token else {}
+        try:
+            page = request("playlistItems", part="snippet,contentDetails", playlistId=uploads, maxResults=50, **params)
+        except RuntimeError as error:
+            if not resuming or str(error) != "YouTube Data API returned HTTP 400":
+                raise
+            page = {"items": []}
+        if resuming:
+            resuming = False
+            first_date = next((date for item in page["items"] if (date := item_date(item))), None)
+            if first_date is None or first_date < upper:
+                # A stale token or deletion shifted the start past the overlap. Recover from the head.
+                token, scanned = "", 0
+                previous_page = (token, scanned)
+                continue
+        page_start = (token, scanned)
+        for item in page["items"]:
+            details = item["contentDetails"]
+            published_at = details.get("videoPublishedAt")
+            added = item_date(item)
+            if added and added < lower:
+                remaining = max(1, page.get("pageInfo", {}).get("totalResults", scanned + 1) - scanned)
+                cursor = {"before": lower, "unscannedVideosEstimate": remaining}
+                if previous_page[0]:
+                    cursor.update(pageToken=previous_page[0], pageOffset=previous_page[1])
+                return entries, cursor
+            scanned += 1
+            if published_at and added and added < upper and re.fullmatch(r"[A-Za-z0-9_-]{11}", details["videoId"]):
+                snippet = item["snippet"]
+                entries.extend(video_entries(source, details["videoId"], snippet["title"], snippet["description"],
+                                             utc_timestamp(published_at)))
+        token = page.get("nextPageToken")
+        if not token:
+            return entries, {"before": lower, "complete": True, "unscannedVideosEstimate": 0}
+        previous_page = page_start
+
+
+def valid_puzzle_id(puzzle_id):
+    return (re.fullmatch(r"[A-Za-z0-9_./-]+", puzzle_id)
+            and ".." not in puzzle_id and all(part not in ("", ".") for part in puzzle_id.split("/")))
+
+
+def puzzle_path(url):
+    puzzle_id = url.removeprefix("https://sudokupad.app/")
+    if not valid_puzzle_id(puzzle_id):
+        raise ValueError("Invalid SudokuPad puzzle ID")
+    encoded = base64.urlsafe_b64encode(puzzle_id.encode()).decode().rstrip("=")
+    return "puzzles/" + "/".join(encoded[i:i + 120] for i in range(0, len(encoded), 120)) + ".json"
+
+
+def fetch_puzzle(url):
+    path = urllib.parse.quote(url.removeprefix("https://sudokupad.app/"), safe="/")
+    request = urllib.request.Request("https://sudokupad.svencodes.com/ctclegacy/" + path,
+                                     headers={"User-Agent": "Ninefold puzzle index"})
+    with urllib.request.urlopen(request, timeout=15) as response:
+        payload = response.read(20_000_001)
+    if not payload or len(payload) > 20_000_000:
+        raise ValueError("Empty or oversized puzzle response")
+    return payload
+
+
+def analyze_puzzles(output, paths):
+    with tempfile.TemporaryDirectory() as directory:
+        manifest = pathlib.Path(directory) / "manifest.json"
+        manifest.write_text(json.dumps(paths))
+        subprocess.run(["./gradlew", ":shared:analyzeCatalog", "--console=plain",
+                        f"-PcatalogDirectory={output.resolve()}", f"-PcatalogManifest={manifest}"], check=True)
+        return json.loads(manifest.read_text())
+
+
+def recognition_version():
+    root = pathlib.Path(__file__).resolve().parents[1]
+    sources = root / "shared/src"
+    files = sorted((sources / "commonMain/kotlin").rglob("*.kt"))
+    files.extend([sources / "jvmMain/kotlin/de/ninefold/CatalogAnalysis.kt", root / "gradle/libs.versions.toml"])
+    digest = hashlib.sha256()
+    for path in files:
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def archive_puzzles(index, output, state, version, fetch=fetch_puzzle, analyze=analyze_puzzles, limit=200):
+    records = state.setdefault("puzzles", {})
+    by_path = {}
+    for entry in index["entries"]:
+        path = puzzle_path(entry["puzzleUrl"])
+        by_path.setdefault(path, []).append(entry)
+    missing = [path for path in by_path if not (output / path).is_file()]
+    # Old failures go behind untried URLs and rotate through the retry queue.
+    for path in sorted(missing, key=lambda path: records.get(path, {}).get("lastAttempt", ""))[:limit]:
+        record = records.setdefault(path, {})
+        record["lastAttempt"] = index["generatedAt"]
+        try:
+            payload = fetch(by_path[path][0]["puzzleUrl"])
+            destination = output / path
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            temporary = destination.with_suffix(".tmp")
+            try:
+                temporary.write_bytes(payload)
+                temporary.replace(destination)
+            finally:
+                temporary.unlink(missing_ok=True)
+            record.pop("error", None)
+            record.pop("version", None)
+        except (OSError, ValueError, http.client.HTTPException) as error:
+            record["error"] = str(error)
+            LOGGER.warning("Could not archive %s: %s", by_path[path][0]["puzzleUrl"], error)
+
+    stale = [path for path in by_path if (output / path).is_file() and records.get(path, {}).get("version") != version]
+    if stale:
+        for path, result in analyze(output, stale).items():
+            records[path] = {**result, "version": version}
+    ready = []
+    pending = []
+    for path, entries in by_path.items():
+        record = records.get(path, {})
+        for entry in entries:
+            if "rules" in record and (output / path).is_file():
+                ready.append({**entry, "puzzlePath": path, "rules": record["rules"]})
+            else:
+                pending.append(entry)
+    state["pendingEntries"] = pending
+    state["pendingVideoIds"] = sorted({entry["metadata"]["youtubeVideoId"] for entry in pending
+                                       if entry.get("metadata", {}).get("youtubeVideoId")})
+    state["pendingVideoCount"] = len(state["pendingVideoIds"])
+    return {**index, "entries": sorted(ready, key=lambda entry: entry["publishedAt"], reverse=True)}
 
 
 def main() -> None:
@@ -166,7 +325,11 @@ def main() -> None:
     previous_file = args.output / "index.json"
     previous = json.loads(previous_file.read_text()) if previous_file.exists() else {}
     sources = json.loads(args.sources.read_text())
-    updates = []
+    state_file = args.output / "import-state.json"
+    state = json.loads(state_file.read_text()) if state_file.exists() else {}
+    progress = state.setdefault("backfill", {})
+    updates = state.get("pendingEntries", []).copy()
+    generated_at = utc_timestamp(dt.datetime.now(dt.timezone.utc).isoformat())
     api_key = os.environ.get("YOUTUBE_API_KEY")
     for source in sources:
         LOGGER.info("Fetching source %s from %s", source["id"], source["feedUrl"])
@@ -178,11 +341,25 @@ def main() -> None:
             raise
         LOGGER.info("Fetched %d entries from source %s", len(entries), source["id"])
         updates.extend(entries)
+        if source["type"] == "youtube" and api_key:
+            try:
+                history, cursor = backfill_source(source, api_key, progress.get(source["id"], {}), generated_at)
+                progress[source["id"]] = cursor
+                LOGGER.info("Backfill for %s: %s", source["id"], cursor)
+                updates.extend(history)
+            except (OSError, RuntimeError) as error:
+                LOGGER.warning("Backfill for %s will retry the same window: %s", source["id"], error)
+    index = merge_index(previous, sources, updates, generated_at)
     if api_key:
-        enrich_video_metadata(updates, api_key)
-    # Fetch/parse every source before writing anything; failed refreshes preserve the old index.
-    generated_at = utc_timestamp(dt.datetime.now(dt.timezone.utc).isoformat())
-    write_resources(merge_index(previous, sources, updates, generated_at), args.output)
+        missing_durations = [entry for entry in index["entries"] if not entry.get("metadata", {}).get("durationSeconds")]
+        try:
+            enrich_video_metadata(missing_durations[:500], api_key)
+        except (OSError, RuntimeError) as error:
+            LOGGER.warning("Could not enrich video durations: %s", error)
+    published = archive_puzzles(index, args.output, state, recognition_version())
+    write_resources(published, args.output)
+    state_file.write_text(json.dumps(state, ensure_ascii=True, indent=2) + "\n")
+    LOGGER.info("%d discovered videos still have pending puzzles", state["pendingVideoCount"])
 
 
 if __name__ == "__main__":

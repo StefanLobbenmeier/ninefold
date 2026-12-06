@@ -111,6 +111,7 @@ data class Puzzle(
     val regions: List<Set<CellPosition>>? = null,
     val importOmissions: List<ImportOmission> = emptyList(),
     val boardImage: PuzzleBoardImage? = null,
+    val originalSourceUrl: String? = null,
 ) {
     init { require(size in 1..9) { "Grid size must be between 1 and 9." } }
     val cellCount: Int get() = size * size

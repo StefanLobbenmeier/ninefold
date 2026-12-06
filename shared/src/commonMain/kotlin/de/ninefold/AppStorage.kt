@@ -24,12 +24,14 @@ interface AppStorage {
     val browserStorage: Boolean get() = false
     fun read(key: String): String?
     fun write(key: String, payload: String)
+    fun remove(key: String) {}
 }
 
 class MemoryAppStorage : AppStorage {
     private val records = mutableMapOf<String, String>()
     override fun entries() = records.toMap()
     override fun read(key: String) = records[key]
+    override fun remove(key: String) { records.remove(key) }
     override fun write(key: String, payload: String) { records[key] = payload }
 }
 
@@ -38,6 +40,7 @@ expect fun platformAppStorage(): AppStorage
 @Serializable
 internal data class CheckingSettings(
     val catalogProgress: String = "All", val catalogDifficulty: String = "All",
+    val catalogRules: Set<String> = emptySet(),
     val letters: Boolean = false, val inputMode: String = "Digit", val multiSelect: Boolean = false,
     val rules: Boolean = true, val automaticRules: Boolean = true,
     val specialRules: Boolean = true, val solution: Boolean = true, val automaticSolution: Boolean = true,
@@ -68,7 +71,7 @@ internal fun Puzzle.storageId(): String = sourceUrl ?: Json.encodeToString(copy(
 internal class GameRepository(
     private val storage: AppStorage,
     private val refetchPuzzleData: suspend (String) -> Puzzle = ::reimportSudokuPadPuzzle,
-    private val fetchPuzzleData: suspend (String) -> Puzzle = ::importSudokuPadPuzzle,
+    private val fetchPuzzleData: (suspend (String) -> Puzzle)? = null,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val legacyGames = mutableSetOf<String>()
@@ -101,35 +104,99 @@ internal class GameRepository(
     val statuses = mutableStateMapOf<String, DownloadStatus>()
     val downloadErrors = mutableStateMapOf<String, String>()
     private val downloads = mutableMapOf<String, Job>()
+    private var offlinePuzzles = read<List<String>>("offline-puzzles").orEmpty().distinct()
+    private var entriesByUrl = emptyMap<String, List<SudokuIndexEntry>>()
+    private val offlineLimit = 100
+    private var scannedLegacyStorage = false
+
+    private fun removeOfflinePuzzle(url: String) {
+        try {
+            storage.remove("ninefold.puzzle.$url.v1")
+        } catch (error: Exception) {
+            storageError = "Could not remove an offline puzzle: ${error.message.orEmpty()}"
+            return
+        }
+        offlinePuzzles = offlinePuzzles - url
+        puzzles.remove(url)
+        entriesByUrl[url].orEmpty().forEach {
+            statuses[it.id] = if (games[url] != null) DownloadStatus.Ready else DownloadStatus.Available
+        }
+    }
+
+    private fun keepOfflinePuzzle(url: String, puzzle: Puzzle): Boolean {
+        if (url !in offlinePuzzles && offlinePuzzles.size >= offlineLimit) {
+            removeOfflinePuzzle(offlinePuzzles.last())
+            if (offlinePuzzles.size >= offlineLimit) return false
+        }
+        val next = listOf(url) + offlinePuzzles.filter { it != url }
+        if (!write("offline-puzzles", next)) return false
+        if (!write("puzzle.$url", puzzle)) {
+            write("offline-puzzles", offlinePuzzles)
+            return false
+        }
+        offlinePuzzles = next
+        puzzles[url] = puzzle
+        entriesByUrl[url].orEmpty().forEach { statuses[it.id] = DownloadStatus.Ready }
+        return true
+    }
     private val slots = Semaphore(4)
 
     fun prepare(entries: List<SudokuIndexEntry>, scope: CoroutineScope, downloadMissing: Boolean = true) {
+        entriesByUrl = entries.groupBy { it.puzzleUrl }
+        val candidates = entries.distinctBy { it.puzzleUrl }.filter { games[it.puzzleUrl] == null }
+        val targets = candidates.take(offlineLimit).map { it.puzzleUrl }.toSet()
+        downloads.entries.removeAll { (url, job) ->
+            if (url !in targets) job.cancel()
+            url !in targets || !job.isActive
+        }
+
+        if (!scannedLegacyStorage && entries.isNotEmpty()) migrateOfflinePuzzles()
+        val previous = offlinePuzzles
+        offlinePuzzles.filter { games[it] != null }.forEach(::removeOfflinePuzzle)
+        if (previous != offlinePuzzles) write("offline-puzzles", offlinePuzzles)
+        val local = offlinePuzzles.toSet()
         entries.forEach { entry ->
-            // Resume downloads cancelled when the catalog left composition.
-            val shouldDownload = downloadMissing || statuses[entry.id] == DownloadStatus.Waiting ||
-                statuses[entry.id] == DownloadStatus.Downloading
-            if (cachedPuzzle(entry) != null) statuses[entry.id] = DownloadStatus.Ready
-            else if (!shouldDownload && downloads[entry.id]?.isActive != true) {
-                statuses[entry.id] = DownloadStatus.Failed
-                downloadErrors[entry.id] = "This puzzle has not been saved offline. Connect to the internet and retry."
-            } else if (shouldDownload && downloads[entry.id]?.isActive != true) {
-                statuses[entry.id] = DownloadStatus.Waiting
-                downloadErrors.remove(entry.id)
-                downloads[entry.id] = scope.launch {
-                    slots.withPermit {
-                        statuses[entry.id] = DownloadStatus.Downloading
-                        try {
-                            fetchPuzzle(entry)
-                            statuses[entry.id] = DownloadStatus.Ready
-                        } catch (error: Throwable) {
-                            if (error is CancellationException && error !is kotlinx.coroutines.TimeoutCancellationException) throw error
-                            statuses[entry.id] = DownloadStatus.Failed
-                            downloadErrors[entry.id] = error.message ?: "Try again when connected to the internet."
+            val url = entry.puzzleUrl
+            if (games[url] != null || url in local) statuses[entry.id] = DownloadStatus.Ready
+            else if (downloads[url]?.isActive != true && statuses[entry.id] != DownloadStatus.Failed) {
+                statuses[entry.id] = DownloadStatus.Available
+            }
+        }
+        if (!downloadMissing) return
+        candidates.take(offlineLimit).forEach { entry ->
+            val url = entry.puzzleUrl
+            if (url in local || downloads[url]?.isActive == true) return@forEach
+            downloads[url] = scope.launch {
+                slots.withPermit {
+                    entriesByUrl[url].orEmpty().forEach { statuses[it.id] = DownloadStatus.Downloading }
+                    try {
+                        fetchPuzzle(entry, persist = true)
+                    } catch (error: Throwable) {
+                        if (error is CancellationException && error !is kotlinx.coroutines.TimeoutCancellationException) throw error
+                        entriesByUrl[url].orEmpty().forEach {
+                            statuses[it.id] = DownloadStatus.Failed
+                            downloadErrors[it.id] = error.message ?: "Try again when connected to the internet."
                         }
                     }
                 }
             }
         }
+    }
+
+    private fun migrateOfflinePuzzles() {
+        scannedLegacyStorage = true
+        val storedKeys = runCatching { storage.entries().orEmpty().keys }.getOrDefault(emptySet())
+        val knownUrls = (offlinePuzzles + entriesByUrl.keys + storedKeys.mapNotNull { key ->
+            key.takeIf { it.startsWith("ninefold.puzzle.") && it.endsWith(".v1") }
+                ?.removePrefix("ninefold.puzzle.")?.removeSuffix(".v1")
+        }).distinct()
+        val previous = offlinePuzzles
+        offlinePuzzles = knownUrls.filter { url ->
+            runCatching { storage.read("ninefold.puzzle.$url.v1") != null }.getOrDefault(false)
+        }
+        offlinePuzzles.filter { games[it] != null }.forEach(::removeOfflinePuzzle)
+        offlinePuzzles.drop(offlineLimit).forEach(::removeOfflinePuzzle)
+        if (offlinePuzzles != previous) write("offline-puzzles", offlinePuzzles)
     }
 
     fun storageUsage(): StorageUsage = inspectStorage(storage)
@@ -206,7 +273,8 @@ internal class GameRepository(
     fun elapsed(puzzle: Puzzle): Long = (read<Long>("timer.${puzzle.storageId()}") ?: 0L).coerceAtLeast(0)
     fun saveElapsed(puzzle: Puzzle, seconds: Long) { write("timer.${puzzle.storageId()}", seconds) }
     fun cachedPuzzle(entry: SudokuIndexEntry): Puzzle? = puzzles[entry.puzzleUrl]
-        ?: (read<Puzzle>("puzzle.${entry.puzzleUrl}")?.withImportedSlowThermometers() ?: games[entry.puzzleUrl]?.puzzle)
+        ?: games[entry.puzzleUrl]?.puzzle
+        ?: read<Puzzle>("puzzle.${entry.puzzleUrl}")?.withImportedSlowThermometers()
             ?.also { puzzles[entry.puzzleUrl] = it }
 
     suspend fun reimportPuzzle(
@@ -219,7 +287,9 @@ internal class GameRepository(
         // Keep the storage identity and catalog video even if the converter's metadata changes.
         val oldGame = games[sourceUrl]
         val oldPuzzle = oldGame?.puzzle ?: puzzles[sourceUrl] ?: read<Puzzle>("puzzle.$sourceUrl")
-        val puzzle = converted.copy(sourceUrl = sourceUrl, videoUrl = videoUrl ?: oldPuzzle?.videoUrl ?: converted.videoUrl)
+        val puzzle = converted.copy(sourceUrl = sourceUrl, videoUrl = videoUrl ?: oldPuzzle?.videoUrl ?: converted.videoUrl,
+            originalSourceUrl = oldPuzzle?.originalSourceUrl ?: converted.originalSourceUrl)
+        require(oldGame == null || oldGame.puzzle.size == puzzle.size) { "The archived puzzle has a different grid size." }
         val starting = puzzle.startingCells()
         fun reconcile(cells: List<CellState>) = cells.mapIndexed { index, cell ->
             val clue = starting[index]
@@ -232,25 +302,32 @@ internal class GameRepository(
         val updatedGame = oldGame?.copy(puzzle = puzzle, cells = reconcile(oldGame.cells),
             history = oldGame.history.map(::reconcile), redo = oldGame.redo.map(::reconcile))
             ?.withCompletionTime(oldGame)
-        // Do not publish the replacement until both persistent records have been saved.
+        // Persist the replacement where it is owned: the game record or the catalog cache.
         if (updatedGame != null) check(write("game.$sourceUrl", updatedGame)) {
             "Could not save the reimported puzzle."
         }
-        if (!write("puzzle.$sourceUrl", puzzle)) {
-            if (oldGame != null) write("game.$sourceUrl", oldGame)
+        if (updatedGame == null && !keepOfflinePuzzle(sourceUrl, puzzle)) {
             error("Could not save the reimported puzzle for offline play.")
         }
-        puzzles[sourceUrl] = puzzle
-        if (updatedGame != null) games = games + (sourceUrl to updatedGame)
+        if (updatedGame != null) {
+            games = games + (sourceUrl to updatedGame)
+            if (sourceUrl in offlinePuzzles) {
+                removeOfflinePuzzle(sourceUrl)
+                write("offline-puzzles", offlinePuzzles)
+            }
+            puzzles.remove(sourceUrl)
+        }
         puzzle
     }
 
-    suspend fun fetchPuzzle(entry: SudokuIndexEntry, fetch: suspend (String) -> Puzzle = fetchPuzzleData): Puzzle = fetchLocks.getOrPut(entry.puzzleUrl) { Mutex() }.withLock {
+    suspend fun fetchPuzzle(entry: SudokuIndexEntry, persist: Boolean = true, fetch: (suspend (String) -> Puzzle)? = fetchPuzzleData): Puzzle = fetchLocks.getOrPut(entry.puzzleUrl) { Mutex() }.withLock {
         cachedPuzzle(entry)?.let { return@withLock it }
-        val puzzle = withTimeout(15_000) { fetch(entry.puzzleUrl) }
-            .let { it.copy(videoUrl = entry.videoUrl ?: it.videoUrl) }
-        check(write("puzzle.${entry.puzzleUrl}", puzzle)) { "Puzzle converted, but could not save it for offline play." }
-        puzzles[entry.puzzleUrl] = puzzle
+        val puzzle = withTimeout(15_000) {
+            fetch?.invoke(entry.puzzleUrl) ?: fetchArchivedPuzzle(entry.puzzleUrl, entry.puzzlePath)
+        }
+            .let { it.copy(videoUrl = entry.videoUrl ?: it.videoUrl, originalSourceUrl = entry.originalPuzzleUrl ?: it.originalSourceUrl) }
+        val saved = keepOfflinePuzzle(entry.puzzleUrl, puzzle)
+        check(saved || !persist) { "Puzzle converted, but could not save it for offline play." }
         puzzle
     }
 }

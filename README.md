@@ -87,12 +87,10 @@ are preserved for drawing and checking; puzzles without region data use regular 
 (for example, 2×3 boxes for a 6×6 grid). The board, number pad, selection, fog, saved games,
 and share links use the imported size.
 
-Import → Puzzle link accepts links such as `https://sudokupad.app/hDNMJqPmTh`. The app fetches the
-corresponding package through SudokuPad's own CORS-enabled
-`https://sudokupad.svencodes.com/ctclegacy/{encoded-id}` endpoint and decodes both SudokuPad's
-`scl`/compact-JSON representation and the common `fpuz` representation. The main site's
-`/api/puzzle/{id}` endpoint restricts cross-origin requests to `https://localhost`; the alternate
-endpoint works from the JS and Wasm web builds as well as the native builds.
+Import → Puzzle link accepts SudokuPad URLs for puzzles in the Ninefold catalog,
+as well as self-contained Ninefold share links. SudokuPad links load the archived response
+from Ninefold's catalog host. The importer supports SudokuPad's `scl`/compact JSON and
+`fpuz` representations. The original SudokuPad page remains available as a source link.
 
 Imported puzzles retain metadata, givens, solutions, killer cages, sum arrows, colored lines, fog,
 cell marks, and generic overlays such as Kropki/XV marks and outside-grid clues. Dynamic fog retains
@@ -123,21 +121,17 @@ Before shipping native builds, smoke-test on devices:
 
 The Browse tab shows the newest puzzles from
 `https://stefanlobbenmeier.github.io/sudoku-index/index.json`. Select Play to load a puzzle into the
-player. The back arrow, a swipe from the left edge, or system/browser Back returns to the previous tab. Import is available from the main menu. The Play tab features the last played unfinished puzzle, with smaller cards for other ongoing and solved puzzles. Unavailable puzzles are muted until ready; failed downloads have a Retry action.
+player. The back arrow, a swipe from the left edge, or system/browser Back returns to the previous tab. Import is available from the main menu. The Play tab features the last played unfinished puzzle, with smaller cards for other ongoing and solved puzzles. Failed downloads have a Retry action.
 
-The app saves the last valid index locally and displays it immediately on subsequent
-visits; use Refresh to request a new index. Failed requests or invalid index responses preserve the saved list. Refresh
-retries the request; first visits without a connection show an error until a download succeeds.
-All catalog puzzles are eagerly fetched, converted, and saved with up to four downloads at once,
-while browsing. Opening a puzzle cancels unfinished catalog requests; pending puzzle downloads resume
-when returning to the catalog. Each entry shows waiting, fetching/converting, ready offline, or failed status.
-Ready offline means the converted puzzle was successfully stored; opening it makes no puzzle request.
-Refresh or an entry's Retry button retries failures. Long-press a saved SudokuPad puzzle in Continue,
-Solved, or a ready offline catalog entry to fetch and convert it again with the current importer.
-A successful reimport replaces the saved conversion while keeping moves, history, and elapsed time;
-changed givens are updated throughout the board and history. A failed reimport keeps the old puzzle
-and displays the error. A dialog confirms successful reimports. Preparing a large catalog can take longer than a
-few seconds, depending on the connection. GitHub Pages deploys the Kotlin/JS distribution, matching
+The app keeps the index offline. Use Refresh to check for new entries. Browse filters combine
+progress, estimated difficulty, and rules. When several rules are selected, the list shows puzzles
+with all of them.
+
+Ninefold downloads up to 100 unplayed catalog puzzles for offline play, with four requests at a time.
+Other catalog puzzles download when opened. Older catalog downloads can be evicted to make room.
+Saved games and their progress have independent storage. Long-press a saved SudokuPad puzzle or a
+ready offline catalog entry to fetch and convert the archived response again. Reimport keeps moves,
+history, and elapsed time, and reconciles any changed givens. A failed reimport keeps the previous puzzle. GitHub Pages deploys the Kotlin/JS distribution, matching
 Rechoir's browser target while investigating iOS startup failures. The Kotlin/Wasm target remains
 available for local testing. Kotlin/JS still uses Skiko's Wasm renderer, but does not require the
 Kotlin/Wasm application runtime. Production builds prepare a service worker that downloads
@@ -268,9 +262,15 @@ configured. Pasting inside the installed app or PWA imports into that app’s ow
 ### Video cards
 
 Catalog metadata supports optional `thumbnailUrl` (HTTPS) and `durationSeconds` (positive integer).
-The YouTube exporter includes thumbnails automatically. Set the optional `YOUTUBE_API_KEY`
-repository secret (or environment variable when running the exporter locally) to enrich videos with
-running times from the YouTube Data API. The key also enables a fallback to the channel’s latest
-50 uploads when its RSS feed fails. If both requests fail, the existing index is preserved and the
-refresh fails visibly. Without a key, RSS is required; thumbnails still work and no duration is invented.
-Older indexes with `youtubeVideoId` also receive thumbnails. Missing images use a grid placeholder.
+The YouTube exporter includes thumbnails automatically. The `YOUTUBE_API_KEY` repository secret
+enables video durations and historical discovery. Each scheduled or manually triggered import
+scans a 30-day window per YouTube source and saves its cursor to `import-state.json` on the index
+branch. That file also lists discovered video IDs with pending puzzles and estimates the number
+of uploads still outside the scanned range. RSS keeps recent uploads coming in and can fall back
+to the YouTube API when the key is available.
+
+The publisher stores the upstream response bytes unchanged under `puzzles/`, with one file per
+puzzle ID. Each published index entry includes the file path, original SudokuPad URL, and recognized
+rules. The rule analyzer runs on new files and reruns on archived files when its source fingerprint
+changes. Failed downloads stay queued for retry. Archived but unsupported payloads stay pending
+and are rechecked when the analyzer changes.

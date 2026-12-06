@@ -16,7 +16,7 @@ class CatalogFiltersInteractionTest {
         games.saveGame(SavedGame(solved, solved.solution!!.map { CellState(value = it.digitToInt()) }, true))
         val index = SudokuIndexRepository(MemorySudokuIndexCache()) {
             """{"schemaVersion":1,"generatedAt":"2026-10-15","sources":[],"entries":[
-                {"id":"short","sourceId":"test","title":"Short solved puzzle","publishedAt":"2026-10-15","puzzleUrl":"https://sudokupad.app/short","metadata":{"durationSeconds":900}},
+                {"id":"short","sourceId":"test","title":"Short solved puzzle","publishedAt":"2026-10-15","puzzleUrl":"https://sudokupad.app/short","rules":["Fog"],"metadata":{"durationSeconds":900}},
                 {"id":"long","sourceId":"test","title":"Long unsolved puzzle","publishedAt":"2026-10-14","puzzleUrl":"https://sudokupad.app/long","metadata":{"durationSeconds":4000}}
             ]}"""
         }
@@ -35,5 +35,7 @@ class CatalogFiltersInteractionTest {
         compose.onNodeWithText("1 of 2 puzzles").assertExists()
         compose.onNodeWithText("Short solved puzzle").assertDoesNotExist()
         compose.onNodeWithText("Long unsolved puzzle").assertExists()
+        compose.onNodeWithText("Fog").performScrollTo().performClick()
+        compose.onNodeWithText("0 of 2 puzzles").assertExists()
     }
 }

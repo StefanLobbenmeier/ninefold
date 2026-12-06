@@ -7,6 +7,10 @@ const APP_CACHE = APP_CACHE_PREFIX + RELEASE?.version;
 const THUMBNAIL_CACHE = 'ninefold-thumbnails-v1';
 const MAX_THUMBNAILS = 200;
 const DATA_CACHE = 'ninefold-offline-data-v1';
+const INDEX_URL = 'https://stefanlobbenmeier.github.io/sudoku-index/index.json';
+const isLegacyPuzzle = url =>
+    (url.origin === 'https://sudokupad.svencodes.com' && url.pathname.startsWith('/ctclegacy/')) ||
+    (url.origin === 'https://sudokupad.app' && url.pathname.startsWith('/api/puzzle/'));
 const assetUrls = new Set((RELEASE?.assets || []).map(asset => new URL(asset.path, scope).href));
 const isFontAsset = url => url.origin === 'https://fonts.gstatic.com';
 
@@ -56,6 +60,10 @@ self.addEventListener('activate', event => {
     event.waitUntil((async () => {
         // skipWaiting can activate while pages still use the previous worker.
         // Keep their assets until a later activation with no open app windows.
+        const data = await caches.open(DATA_CACHE);
+        for (const key of await data.keys()) {
+            if (isLegacyPuzzle(new URL(key.url ?? key))) await data.delete(key);
+        }
         const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
         if (windows.some(client => client.url.startsWith(scope.href))) return;
         for (const name of await caches.keys()) {
@@ -96,12 +104,29 @@ self.addEventListener('fetch', event => {
         })());
         return;
     }
-    const puzzle = (url.origin === 'https://sudokupad.svencodes.com' && url.pathname.startsWith('/ctclegacy/')) ||
-        (url.origin === 'https://sudokupad.app' && url.pathname.startsWith('/api/puzzle/'));
-    // Explicit reimports must reach the network and must not accumulate nonce cache entries.
-    if (puzzle && url.searchParams.has('reimport')) return;
+    if (url.href === INDEX_URL) {
+        event.respondWith((async () => {
+            const cache = await caches.open(DATA_CACHE);
+            try {
+                const response = await fetch(event.request, { signal: AbortSignal.timeout(8000) });
+                if (response.ok) {
+                    const index = await response.clone().json().catch(() => null);
+                    if (index?.schemaVersion === 1 && Array.isArray(index.entries) && Array.isArray(index.sources)) {
+                        try { await cache.put(INDEX_URL, response.clone()); } catch { /* Cache may be full. */ }
+                        return response;
+                    }
+                }
+            } catch { /* Fall back to the last downloaded index. */ }
+            const saved = await cache.match(INDEX_URL);
+            if (!saved) return new Response('Puzzle index unavailable', { status: 503 });
+            return new Response(saved.body, {
+                headers: { 'Content-Type': 'application/json', 'X-Ninefold-Saved-Index': 'true' },
+            });
+        })());
+        return;
+    }
     const thumbnail = url.origin === 'https://i.ytimg.com' && /^\/vi\/[A-Za-z0-9_-]{11}\/[A-Za-z0-9_-]+\.jpg$/.test(url.pathname);
-    if (!puzzle && !isFontAsset(url) && !thumbnail) return;
+    if (!isFontAsset(url) && !thumbnail) return;
     event.respondWith((async () => {
         const cache = await caches.open(thumbnail ? THUMBNAIL_CACHE : DATA_CACHE);
         const saved = await cache.match(event.request);

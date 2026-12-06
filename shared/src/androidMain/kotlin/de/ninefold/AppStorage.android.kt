@@ -9,6 +9,7 @@ private object AndroidAppStorage : AppStorage {
         .getSharedPreferences("ninefold", Context.MODE_PRIVATE)
     override fun entries(): Map<String, String> = preferences().all.mapNotNull { (key, value) -> (value as? String)?.let { key to it } }.toMap()
     override fun read(key: String) = preferences().getString(key, null)
+    override fun remove(key: String) { check(preferences().edit().remove(key).commit()) }
     override fun write(key: String, payload: String) { check(preferences().edit().putString(key, payload).commit()) { "Could not save preferences." } }
 }
 actual fun platformAppStorage(): AppStorage = AndroidAppStorage

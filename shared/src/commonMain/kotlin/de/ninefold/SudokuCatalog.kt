@@ -37,7 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 
 internal enum class DownloadStatus(val label: String) {
-    Waiting("Waiting to download"), Downloading("Getting your puzzle ready…"),
+    Available("Download to play"), Downloading("Getting your puzzle ready…"),
     Ready("Ready offline"), Failed("Unavailable · Tap retry"),
 }
 
@@ -73,12 +73,17 @@ internal fun SudokuCatalog(repository: SudokuIndexRepository, games: GameReposit
         games.games.values.filter { it.completed }.mapNotNull { it.puzzle.sourceUrl }.toSet()
     }
     val entries = index?.entries.orEmpty()
-    val filteredEntries = remember(entries, completedUrls, progressFilter, difficultyFilter) {
-        entries.filter { progressFilter.matches(it.puzzleUrl in completedUrls) && difficultyFilter.matches(it) }
+    val selectedRules = games.settings.catalogRules
+    val availableRules = remember(entries) { entries.flatMap { it.rules }.toSet() }
+    val filteredEntries = remember(entries, completedUrls, progressFilter, difficultyFilter, selectedRules) {
+        entries.filter {
+            progressFilter.matches(it.puzzleUrl in completedUrls) && difficultyFilter.matches(it) &&
+                it.rules.containsAll(selectedRules)
+        }
     }
     fun scrollToFilters() { scope.launch { browseScroll.scrollToItem(0) } }
     fun resetFilters() {
-        games.saveSettings(games.settings.copy(catalogProgress = CatalogProgress.All.name, catalogDifficulty = CatalogDifficulty.All.name))
+        games.saveSettings(games.settings.copy(catalogProgress = CatalogProgress.All.name, catalogDifficulty = CatalogDifficulty.All.name, catalogRules = emptySet()))
         scrollToFilters()
     }
 
@@ -108,7 +113,8 @@ internal fun SudokuCatalog(repository: SudokuIndexRepository, games: GameReposit
         indexError = null
         try {
             index = repository.refresh()
-            cached = false
+            cached = repository.usedOfflineIndex
+            if (cached) indexError = "Could not refresh. Showing the saved sudoku index."
         } catch (error: Throwable) {
             if (error is CancellationException && error !is kotlinx.coroutines.TimeoutCancellationException) throw error
             cached = index != null
@@ -117,7 +123,7 @@ internal fun SudokuCatalog(repository: SudokuIndexRepository, games: GameReposit
         } finally { refreshing = false }
     }
 
-    LaunchedEffect(index, refreshRequest, cached) {
+    LaunchedEffect(index, refreshRequest, cached, completedUrls) {
         games.prepare(index?.entries.orEmpty(), downloadScope, downloadMissing = !cached)
     }
 
@@ -220,6 +226,13 @@ internal fun SudokuCatalog(repository: SudokuIndexRepository, games: GameReposit
                 CatalogFilters(filteredEntries.size, entries.size, progressFilter, difficultyFilter,
                     onProgress = { games.saveSettings(games.settings.copy(catalogProgress = it.name)); scrollToFilters() },
                     onDifficulty = { games.saveSettings(games.settings.copy(catalogDifficulty = it.name)); scrollToFilters() }, onReset = ::resetFilters,
+                    availableRules = availableRules,
+                    selectedRules = selectedRules,
+                    onRule = { rule ->
+                        val next = if (rule in selectedRules) selectedRules - rule else selectedRules + rule
+                        games.saveSettings(games.settings.copy(catalogRules = next))
+                        scrollToFilters()
+                    },
                     summary = index?.let { current ->
                         val ready = current.entries.count { statuses[it.id] == DownloadStatus.Ready }
                         "$ready offline · ${if (cached) "Saved index" else "Updated"} ${deviceDate(current.generatedAt.take(10))}"
@@ -236,14 +249,14 @@ internal fun SudokuCatalog(repository: SudokuIndexRepository, games: GameReposit
                 key = { "catalog.${it.id}" },
                 contentType = { "catalog-game" },
             ) { entry ->
-                val status = statuses[entry.id] ?: DownloadStatus.Waiting
+                val status = statuses[entry.id] ?: DownloadStatus.Available
                 val openPuzzle: () -> Unit = {
                     opening = entry.id
                     openError = null
                     scope.launch {
                         try {
-                            val puzzle = games.fetchPuzzle(entry)
-                            statuses[entry.id] = DownloadStatus.Ready
+                            val puzzle = games.fetchPuzzle(entry, persist = false)
+                            if (games.cachedPuzzle(entry) != null) statuses[entry.id] = DownloadStatus.Ready
                             onOpen(puzzle)
                         } catch (error: Throwable) {
                             if (error is CancellationException && error !is kotlinx.coroutines.TimeoutCancellationException) throw error
@@ -256,8 +269,8 @@ internal fun SudokuCatalog(repository: SudokuIndexRepository, games: GameReposit
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.fillMaxWidth().alpha(if (status == DownloadStatus.Ready) 1f else .5f).combinedClickable(
-                        enabled = status == DownloadStatus.Ready && opening == null && reimporting == null,
+                    modifier = Modifier.fillMaxWidth().alpha(if (status == DownloadStatus.Failed) .5f else 1f).combinedClickable(
+                        enabled = status != DownloadStatus.Failed && status != DownloadStatus.Downloading && opening == null && reimporting == null,
                         onClick = openPuzzle, onLongClickLabel = "Reimport puzzle",
                         onLongClick = if (status == DownloadStatus.Ready) {
                             { reimport(entry.puzzleUrl, entry.title, entry.videoUrl) }
@@ -278,12 +291,12 @@ internal fun SudokuCatalog(repository: SudokuIndexRepository, games: GameReposit
                                     Text(entry.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     Text("${entry.source} · ${entry.publishedAt.take(10)}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 8.dp))
                                     Text(status.label, style = MaterialTheme.typography.bodySmall, color = if (status == DownloadStatus.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-                                    PuzzleSourceLinks(entry.puzzleUrl, entry.videoUrl)
+                                    PuzzleSourceLinks(entry.originalPuzzleUrl ?: entry.puzzleUrl, entry.videoUrl)
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 PuzzleOpenButton(
                                     action = if (status == DownloadStatus.Failed) "Retry" else "Play",
-                                    title = entry.title, enabled = (status == DownloadStatus.Ready || status == DownloadStatus.Failed) && opening == null && reimporting == null,
+                                    title = entry.title, enabled = status != DownloadStatus.Downloading && opening == null && reimporting == null,
                                     opening = opening == entry.id, onOpen = openPuzzle,
                                 )
                             }
