@@ -3,9 +3,6 @@ name: Clean up PR previews
 on:
   push:
     branches: [main]
-  schedule:
-    # Also prune previews for PRs that close without a push to main.
-    - cron: '43 3 * * *'
   workflow_dispatch:
 
 permissions:
