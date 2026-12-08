@@ -29,9 +29,11 @@ class BoardSelectionInteractionTest {
         notes: Map<CellPosition, CellState> = emptyMap(),
         settings: CheckingSettings = CheckingSettings(),
         keyboardController: SoftwareKeyboardController? = null,
+        antiKnight: Boolean = false,
         onBrowse: () -> Unit = {},
     ): GameRepository {
-        val puzzle = SudokuFixtures.empty.copy(title = "Selection test", size = size, givens = ".".repeat(size * size))
+        val puzzle = SudokuFixtures.empty.copy(title = "Selection test", size = size,
+            givens = ".".repeat(size * size), antiKnight = antiKnight)
         val repository = GameRepository(MemoryAppStorage())
         repository.saveSettings(settings)
         val cells = puzzle.startingCells().toMutableList().also { cells -> notes.forEach { (position, state) -> cells[position.index(size)] = state } }
@@ -268,6 +270,20 @@ class BoardSelectionInteractionTest {
         assertSelection(3 to 1, 3 to 2, 3 to 3)
         cell(3, 2).assertContentDescriptionContains("centre notes 2, 8", substring = true)
         cell(3, 3).assertContentDescriptionContains("centre notes 3, 8", substring = true)
+    }
+
+    @Test fun knightMoveDragClearsMatchingNotesAcrossInterveningCells() {
+        openPlayer(antiKnight = true, notes = mapOf(
+            CellPosition(2, 2) to CellState(value = 3),
+            CellPosition(3, 4) to CellState(centreNotes = setOf(3, 7, 9), cornerNotes = setOf(3, 7)),
+        ))
+        val start = cell(3, 3).fetchSemanticsNode().boundsInRoot.center
+        val end = cell(4, 5).fetchSemanticsNode().boundsInRoot.center
+        compose.onRoot().performTouchInput { down(start); moveTo(end); up() }
+        cell(4, 5).assertContentDescriptionContains("centre notes 7, 9", substring = true)
+        cell(4, 5).assertContentDescriptionContains("corner notes 7", substring = true)
+        compose.onNodeWithContentDescription("Undo").performClick()
+        cell(4, 5).assertContentDescriptionContains("centre notes 3, 7, 9", substring = true)
     }
 
     @Test fun multipleAddsCellsAndSwitchingItOffMakesNextGestureReplaceTheGroup() {

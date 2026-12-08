@@ -22,6 +22,43 @@ import kotlin.test.assertTrue
 class FogRenderingTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun killerCageOutlineContinuesToTheFogBoundaryAcrossABoxDivider() {
+        val left = CellPosition(2, 2)
+        val right = CellPosition(2, 3)
+        var lit by mutableStateOf(setOf(left))
+        val base = SudokuFixtures.empty.copy(cages = listOf(KillerCage(total = 10, cells = setOf(left, right))))
+        compose.setContent {
+            MaterialTheme {
+                val puzzle = base.copy(fogLights = lit)
+                SudokuBoard(puzzle, puzzle.startingCells(), emptySet(), emptySet(),
+                    modifier = Modifier.width(450.dp).testTag("board"), onSelect = {})
+            }
+        }
+        val board = compose.onNodeWithTag("board")
+        val partial = board.captureToImage().toPixelMap()
+        compose.runOnIdle { lit = setOf(left, right) }
+        val full = board.captureToImage().toPixelMap()
+        val density = full.width / 450f
+        val inset = kotlin.math.round(2 * density).toInt()
+        val axis = BoardAxis(full.width - 2f * inset, kotlin.math.round(.95f * density))
+        val boundary = inset + axis.divider(3).toInt()
+        val rowTop = inset + axis.divider(2).toInt()
+        val rowBottom = boundary
+        val cageColor = Color(0xFF826B87)
+        fun cagePixels(pixels: androidx.compose.ui.graphics.PixelMap, columns: IntRange) =
+            (rowTop until rowBottom).flatMap { y ->
+                columns.filter { x -> pixels[x, y] == cageColor }.map { x -> x to y }
+            }
+
+        val visibleColumns = (inset + axis.divider(2).toInt()) until boundary
+        val hiddenColumns = (boundary + 1) until (inset + axis.divider(4).toInt())
+        val visibleOutline = cagePixels(partial, visibleColumns)
+        assertTrue(visibleOutline.isNotEmpty())
+        assertEquals(cagePixels(full, visibleColumns), visibleOutline)
+        assertTrue(cagePixels(partial, hiddenColumns).isEmpty())
+        assertTrue(cagePixels(full, hiddenColumns).isNotEmpty())
+    }
+
     @Test fun hiddenWhiteDotLeavesTheGridLineIntactUntilFogLifts() {
         val dot = PuzzleOverlay(GridPoint(.5, 3.0), .34, .34,
             backgroundColor = "#FFFFFF", borderColor = "#000000", rounded = true)
