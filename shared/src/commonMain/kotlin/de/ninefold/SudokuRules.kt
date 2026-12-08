@@ -35,6 +35,7 @@ internal class SudokuRule(
     private val numeric: Boolean = false,
     private val requiresVisibleGroup: Boolean = false,
     private val dragThroughFog: Boolean = false,
+    private val allowInterveningCells: Boolean = false,
     private val violations: (List<Int?>) -> List<Int>,
 ) {
     private val members = cells.toSet()
@@ -48,8 +49,9 @@ internal class SudokuRule(
         (!numeric || candidate.isDigitSymbol()) &&
             target in conflicts { if (it == target) candidate else valueAt(it) }
 
-    /** Only the uninterrupted part of the gesture within this group can supply evidence. */
+    /** Most rules use the uninterrupted part of the gesture within their group. */
     private fun dragSources(target: CellPosition, previous: List<CellPosition>): List<CellPosition> {
+        if (allowInterveningCells) return previous.filter { it in members && it != target }.distinct()
         val path = dragPath ?: return previous.asReversed().takeWhile { it in members }.distinct()
         val traversal = if (target == path.last()) path else path.asReversed()
         val sources = traversal.dropLast(1)
@@ -115,7 +117,11 @@ private fun distinctSymbols(
     cells: List<CellPosition>,
     requiresVisibleGroup: Boolean = false,
     dragThroughFog: Boolean = false,
-) = SudokuRule(cells, allDifferent = true, requiresVisibleGroup = requiresVisibleGroup, dragThroughFog = dragThroughFog) { values ->
+    allowInterveningCells: Boolean = false,
+) = SudokuRule(
+    cells, allDifferent = true, requiresVisibleGroup = requiresVisibleGroup,
+    dragThroughFog = dragThroughFog, allowInterveningCells = allowInterveningCells,
+) { values ->
         values.indices.filter { index -> values[index] != null && values.count { it == values[index] } > 1 }
     }
 
@@ -183,7 +189,8 @@ internal fun Puzzle.buildSudokuRules(includeSpecialRules: Boolean): List<SudokuR
                     if (!validMove) continue
                     val target = CellPosition(source.row + rowOffset, source.column + columnOffset)
                     if (target.row in 0 until gridSize && target.column in 0 until gridSize) {
-                        add(distinctSymbols(listOf(source, target)))
+                        // A pointer drag to a knight's move peer crosses other cells along the way.
+                        add(distinctSymbols(listOf(source, target), dragThroughFog = knight, allowInterveningCells = knight))
                     }
                 }
             }

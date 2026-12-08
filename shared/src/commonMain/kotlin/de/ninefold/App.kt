@@ -874,11 +874,7 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
                 }
             }
                 } } }
-                CageOverlay(puzzle, boxGap, puzzle.cages.mapNotNull { cage ->
-                    if (cage.hidden) return@mapNotNull null
-                    val visible = cage.cells.intersect(litCells)
-                    cage.copy(cells = visible).takeIf { visible.isNotEmpty() }
-                })
+                CageOverlay(puzzle, boxGap, litCells)
                 // Paint totals after the cage borders so the backing softens the dashes beneath them.
                 BoardCells(puzzle, boxGap) { repeat(puzzle.size) { row -> repeat(puzzle.size) { column ->
                     val position = CellPosition(row, column)
@@ -1122,22 +1118,37 @@ private fun String.toComposeColor(): Color? = runCatching {
 }.getOrNull()
 
 @Composable
-private fun BoxScope.CageOverlay(puzzle: Puzzle, boxGap: Dp, cages: List<KillerCage>) {
+private fun BoxScope.CageOverlay(puzzle: Puzzle, boxGap: Dp, litCells: Set<CellPosition>) {
     Box(Modifier.matchParentSize().drawWithCache {
         val width = 1.dp.toPx().roundToInt().coerceAtLeast(1).toFloat()
         val gap = boxGap.toPx()
-        val cw = BoardAxis(size.width, gap, puzzle.size).cellSize
-        val ch = BoardAxis(size.height, gap, puzzle.size).cellSize
+        val x = BoardAxis(size.width, gap, puzzle.size)
+        val y = BoardAxis(size.height, gap, puzzle.size)
+        val cw = x.cellSize
+        val ch = y.cellSize
         val outlines = Path().apply {
-            cages.forEach { cage ->
-                addPath(cageOutline(cage.cells, cw, ch, cageInset(cw), insetY = cageInset(ch), strokeWidth = width, boxGap = gap))
+            puzzle.cages.forEach { cage ->
+                if (!cage.hidden && cage.cells.any { it in litCells }) {
+                    addPath(cageOutline(cage.cells, cw, ch, cageInset(cw), insetY = cageInset(ch), strokeWidth = width, boxGap = x.boxGap))
+                }
             }
         }
-        val gaps = cageGapMask(cw, ch, columns = puzzle.size, rows = puzzle.size, strokeWidth = width, boxGap = gap)
+        val gaps = cageGapMask(cw, ch, columns = puzzle.size, rows = puzzle.size, strokeWidth = width, boxGap = x.boxGap)
+        // Clip the true outline at the fog boundary so a cage that continues stays open.
+        val visible = Path().apply {
+            litCells.forEach { cell ->
+                addRect(androidx.compose.ui.geometry.Rect(
+                    x.at(cell.column.toDouble()), y.at(cell.row.toDouble()),
+                    x.at(cell.column + 1.0), y.at(cell.row + 1.0),
+                ))
+            }
+        }
         val paint = cageOutlinePaint(width)
         onDrawBehind {
-            clipPath(gaps, ClipOp.Difference) {
-                drawIntoCanvas { it.drawPath(outlines, paint) }
+            clipPath(visible) {
+                clipPath(gaps, ClipOp.Difference) {
+                    drawIntoCanvas { it.drawPath(outlines, paint) }
+                }
             }
         }
     })
