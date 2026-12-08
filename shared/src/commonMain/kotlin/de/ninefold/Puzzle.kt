@@ -62,6 +62,7 @@ data class PuzzleOverlay(
     val backgroundColor: String? = null, val borderColor: String? = null, val textColor: String? = null,
     val text: String? = null, val rounded: Boolean = false, val thickness: Double = 1.0,
     val fontSize: Double? = null, // Cell units, independent of the backing shape.
+    val angle: Double = 0.0, // Clockwise degrees around the overlay center.
 )
 @Serializable
 data class QuadrupleClue(val digits: List<Int>, val cells: List<CellPosition>)

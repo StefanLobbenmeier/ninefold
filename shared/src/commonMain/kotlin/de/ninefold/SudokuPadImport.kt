@@ -628,7 +628,7 @@ private fun parseOverlay(element: JsonElement, cellSize: Double): PuzzleOverlay?
         value.string("backgroundColor"), value.string("borderColor"),
         value.string("color") ?: value.string("textColor"), value["text"]?.asString(),
         value.boolean("rounded") ?: (value.int("rounded") == 1), value.double("thickness") ?: 1.0,
-        fontSize = fontSize,
+        fontSize = fontSize, angle = value.double("angle") ?: 0.0,
     )
 }
 
