@@ -31,12 +31,11 @@ internal fun Puzzle.litCells(cells: List<CellState>): Set<CellPosition> {
 
 
 /** Reveal a whole XV/Kropki mark when either of the two cells sharing its edge is lit. */
-internal fun PuzzleOverlay.isRevealedEdgeMark(litCells: Set<CellPosition>): Boolean {
-    // SudokuPad exports XV labels with zero-width, 1.05-cell-high text boxes.
-    // Their box dimensions describe text sizing rather than the painted glyph bounds.
-    if (edgeSum() == null && !isKropkiDot()) return false
-    return edgeMarkCells().any { it in litCells }
-}
+internal fun PuzzleOverlay.isRevealedEdgeMark(litCells: Set<CellPosition>): Boolean =
+    isEdgeMark() && edgeMarkCells().any { it in litCells }
+
+internal fun PuzzleOverlay.isEdgeMark(): Boolean =
+    isKropkiDot() || (edgeSum() != null && edgeMarkCells().isNotEmpty())
 
 internal fun PuzzleOverlay.isKropkiDot(): Boolean =
     text.isNullOrBlank() && rounded && width > 0 && height > 0 &&
@@ -52,6 +51,7 @@ internal fun PuzzleOverlay.isRevealedQuadruple(clues: List<QuadrupleClue>, litCe
     }
 
 internal fun PuzzleOverlay.edgeSum(): Int? {
+    // SudokuPad can use zero-width, 1.05-cell-high text boxes to size XV labels.
     if (width !in 0.0..1.1 || height <= 0 || height > 1.1) return null
     return when (text?.trim()?.uppercase()) {
         "X" -> 10

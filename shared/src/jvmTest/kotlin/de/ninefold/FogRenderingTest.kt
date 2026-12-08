@@ -91,6 +91,37 @@ class FogRenderingTest {
         assertEquals(Color.White, revealed[x, y])
     }
 
+    @Test fun hiddenXVBackingLeavesTheGridLineIntactUntilFogLifts() {
+        val mark = PuzzleOverlay(GridPoint(1.0, 1.5), .35, .35,
+            backgroundColor = "#FFFFFF", text = "X", rounded = true)
+        val base = SudokuFixtures.empty.copy(fogLights = emptySet())
+        var puzzle by mutableStateOf(base)
+        compose.setContent {
+            MaterialTheme {
+                SudokuBoard(puzzle, puzzle.startingCells(), emptySet(), emptySet(),
+                    modifier = Modifier.width(450.dp).testTag("board"), onSelect = {})
+            }
+        }
+        val board = compose.onNodeWithTag("board")
+        val expected = board.captureToImage().toPixelMap()
+        val density = expected.width / 450f
+        val inset = kotlin.math.round(2 * density)
+        val axis = BoardAxis(expected.width - 2 * inset, kotlin.math.round(.95f * density))
+        val x = (inset + axis.at(mark.center.column)).toInt()
+        val y = (inset + axis.at(mark.center.row)).toInt()
+        val radius = (axis.cellSize * .2f).toInt()
+
+        compose.runOnIdle { puzzle = base.copy(overlays = listOf(mark)) }
+        val hidden = board.captureToImage().toPixelMap()
+        for (dy in -2..2) for (dx in -radius..radius) {
+            assertEquals(expected[x + dx, y + dy], hidden[x + dx, y + dy], "Pixel $dx,$dy")
+        }
+
+        compose.runOnIdle { puzzle = puzzle.copy(fogLights = setOf(CellPosition(0, 1))) }
+        val revealed = board.captureToImage().toPixelMap()
+        assertTrue((-radius..radius).any { revealed[x + it, y] == Color.White })
+    }
+
     @Test fun importedQuadruplesCoverThinAndThickGridLinesButStayHiddenByFog() {
         val imported = parseSudokuPadPayload(SudokuFixtures.sudokuPadPayload(properties =
             """"metadata":{"rules":"Quadruple circles contain digits from surrounding cells."},"overlays":[
