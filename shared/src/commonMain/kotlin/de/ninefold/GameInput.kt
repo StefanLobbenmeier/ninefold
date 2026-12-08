@@ -53,6 +53,23 @@ internal fun cleanCornerNotes(
     return next
 }
 
+internal fun Puzzle.applyFogInput(
+    cells: List<CellState>, selected: Set<CellPosition>, mode: InputMode, number: Int?,
+): List<CellState> {
+    if (fogLights == null || mode == InputMode.Colour) return applyInput(cells, selected, mode, number)
+    val lit = litCells(cells)
+    val editableGivens = selected.filter { position ->
+        // Dynamic fog reads player entries even when a revealed clue covers the entry.
+        cells[position.index(size)].given &&
+            (position !in lit || (mode == InputMode.Digit && fogLinks.orEmpty().any { position in it.triggers }))
+    }.map { it.index(size) }.toSet()
+    if (editableGivens.isEmpty()) return applyInput(cells, selected, mode, number)
+    val inputCells = cells.mapIndexed { index, cell -> if (index in editableGivens) cell.withoutGiven() else cell }
+    return applyInput(inputCells, selected, mode, number).mapIndexed { index, cell ->
+        if (index in editableGivens) cell.copy(given = true, value = cells[index].value, fogEntry = cell.value) else cell
+    }
+}
+
 /** Toggle shared notes or colours consistently across the selection. */
 internal fun applyInput(cells: List<CellState>, selected: Set<CellPosition>, mode: InputMode, number: Int?): List<CellState> {
     if (mode == InputMode.Colour) {

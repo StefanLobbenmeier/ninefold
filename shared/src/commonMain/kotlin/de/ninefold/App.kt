@@ -168,7 +168,8 @@ fun App(
 internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl: String, onBrowse: () -> Unit) {
     val saved = remember(puzzle) { repository.game(puzzle) }
     var cells by remember(puzzle) { mutableStateOf(saved?.cells ?: puzzle.startingCells()) }
-    val digitCounts = remember(cells) { cells.mapNotNull { it.value }.groupingBy { it }.eachCount() }
+    val visibleCells = remember(puzzle, cells) { puzzle.visibleCells(cells) }
+    val digitCounts = remember(visibleCells) { visibleCells.mapNotNull { it.value }.groupingBy { it }.eachCount() }
     var automaticColours by remember(puzzle) { mutableStateOf(puzzle.initialAutomaticColours(saved)) }
     var fadedOutsideClues by remember(puzzle) { mutableStateOf(saved?.fadedOutsideClues.orEmpty()) }
     var fadedOutsideArrows by remember(puzzle) { mutableStateOf(saved?.fadedOutsideArrows.orEmpty()) }
@@ -222,11 +223,11 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
     var manualSolutionCheck by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(saved?.history ?: emptyList()) }
     var redoStack by remember { mutableStateOf(saved?.redo ?: emptyList()) }
-    val rulesResult = remember(puzzle, cells, settings, manualRulesCheck) {
-        settings.rulesResult(puzzle, cells, manualRulesCheck)
+    val rulesResult = remember(puzzle, visibleCells, settings, manualRulesCheck) {
+        settings.rulesResult(puzzle, visibleCells, manualRulesCheck)
     }
-    val solutionResult = remember(puzzle, cells, selected, settings, manualSolutionCheck) {
-        settings.solutionResult(puzzle, cells, manualSolutionCheck, editing = selected)
+    val solutionResult = remember(puzzle, visibleCells, selected, settings, manualSolutionCheck) {
+        settings.solutionResult(puzzle, visibleCells, manualSolutionCheck, editing = selected)
     }
     val checkResult = rulesResult + solutionResult + (completionResult ?: PuzzleCheckResult())
 
@@ -276,7 +277,7 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
             if (number != null && CellColour.fromNumber(number) != null) penColour = number
         } else {
             val symbol = if (inputMode == InputMode.Colour) number else letterReplacements[number] ?: number
-            update { applyInput(it, selected, inputMode, symbol) }
+            update { puzzle.applyFogInput(it, selected, inputMode, symbol) }
         }
     }
     fun undo() { history.lastOrNull()?.let { undoDrag = null; redoStack = listOf(cells) + redoStack; cells = it; history = history.dropLast(1); clearManualChecks(); save() } }
@@ -305,7 +306,7 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
     }
     fun smartSelect(position: CellPosition, additive: Boolean) {
         if (colourSettings != null) return
-        val matches = toolSensitiveSelection(cells, position, effectiveMode)
+        val matches = toolSensitiveSelection(visibleCells, position, effectiveMode)
         if (matches.isNotEmpty()) changeSelection(if (additive) selected + matches else matches)
     }
     fun setMode(next: InputMode) {
@@ -711,6 +712,7 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
     val padCells = remember(puzzle) { puzzle.boardPaddingCells() }
     val hasOutside = padCells > 0f
     val litCells = remember(puzzle, cells) { puzzle.litCells(cells) }
+    val visibleCells = remember(puzzle, cells, litCells) { puzzle.visibleCells(cells, litCells) }
     val revealedMarks = remember(puzzle, litCells) {
         if (puzzle.fogLights == null) emptyList() else (puzzle.underlays + puzzle.overlays).filter {
             it.isRevealedEdgeMark(litCells) || it.isRevealedQuadruple(puzzle.quadruples, litCells)
@@ -740,7 +742,7 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
                 val x = BoardAxis(size.width, boxGap.toPx(), puzzle.size)
                 val y = BoardAxis(size.height, boxGap.toPx(), puzzle.size)
                 clipRect {
-                    cells.forEachIndexed { index, cell ->
+                    visibleCells.forEachIndexed { index, cell ->
                         drawCellColours(cell.displayColours(automaticColours),
                             Offset(x.start(index % puzzle.size), y.start(index / puzzle.size)),
                             Size(x.cellSize, y.cellSize))
@@ -754,7 +756,7 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
             val activePen = penInput.takeIf { interactive }
             var penPreview by remember(puzzle.size, activePen != null) { mutableStateOf(emptyList<PenMark>()) }
             BoardCells(puzzle, boxGap, Modifier.fillMaxSize().padding(inset)) {
-                cells.forEachIndexed { index, cell ->
+                visibleCells.forEachIndexed { index, cell ->
                     val position = CellPosition(index / puzzle.size, index % puzzle.size)
                     val colours = cell.displayColours(automaticColours)
                     val selectionBackground = Color.LightGray.copy(alpha = .3f)
@@ -762,7 +764,7 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
                         position in visibleSelection -> selectionBackground
                         index in conflicts -> Color(0xEFFFF1EC)
                         index in uncertain -> Color(0xEFFFEDBD)
-                        cell.value != null && visibleSelection.any { cells[it.index(puzzle.size)].value == cell.value } ->
+                        cell.value != null && visibleSelection.any { visibleCells[it.index(puzzle.size)].value == cell.value } ->
                             selectionBackground.copy(alpha = selectionBackground.alpha * .5f)
                         else -> Color.Transparent
                     }.let { if (colours.isNotEmpty()) it.copy(alpha = minOf(it.alpha, .18f)) else it }
@@ -845,17 +847,16 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
                 }
             )) {
                 BoardCells(puzzle, boxGap) { repeat(puzzle.size) { row -> repeat(puzzle.size) { column ->
-            val position = CellPosition(row, column); val cell = cells[position.index(puzzle.size)]; val isSelected = position in visibleSelection
+            val position = CellPosition(row, column); val cell = visibleCells[position.index(puzzle.size)]; val isSelected = position in visibleSelection
             val colours = cell.displayColours(automaticColours)
             val textBackdrop = Color.Transparent
-            val fogged = puzzle.fogLights != null && position !in litCells
             Box(Modifier.fillMaxSize().semantics { this.selected = isSelected; contentDescription = "Row ${row + 1}, column ${column + 1}, ${cell.value?.symbolText() ?: "empty"}${if (isSelected) ", selected" else ""}${if (cell.cornerNotes.isNotEmpty()) ", corner notes ${cell.cornerNotes.sorted().joinToString { it.symbolText() }}" else ""}${if (cell.centreNotes.isNotEmpty()) ", centre notes ${cell.centreNotes.sorted().joinToString { it.symbolText() }}" else ""}${if (colours.isNotEmpty()) ", colours ${colours.sorted().mapNotNull(CellColour::fromNumber).joinToString { it.label }}" else ""}${if (position.index(puzzle.size) in uncertain) ", uncertain reading" else ""}" }.then(if (interactive) Modifier.clickable {
                 if (penInput != null) penInput.onTap(GridPoint(row + .5, column + .5))
                 else { onSelect(position); onTap() }
             } else Modifier), contentAlignment = Alignment.Center) {
                 when {
-                    cell.value != null && (!cell.given || !fogged) -> Text(cell.value.symbolText(), modifier = Modifier.background(textBackdrop), fontSize = digitSize, fontWeight = if (cell.given) FontWeight.Black else FontWeight.Medium, color = if (position.index(puzzle.size) in conflicts) ErrorRed else if (cell.given) Ink else Moss)
-                    cell.value == null -> {
+                    cell.value != null -> Text(cell.value.symbolText(), modifier = Modifier.background(textBackdrop), fontSize = digitSize, fontWeight = if (cell.given) FontWeight.Black else FontWeight.Medium, color = if (position.index(puzzle.size) in conflicts) ErrorRed else if (cell.given) Ink else Moss)
+                    else -> {
                         if (cell.cornerNotes.isNotEmpty()) CornerNotes(cell.cornerNotes, invalidPencilMarks[position.index(puzzle.size)].orEmpty(), cellSize, textBackdrop)
                         if (cell.centreNotes.isNotEmpty()) CentreNotes(cell.centreNotes, invalidPencilMarks[position.index(puzzle.size)].orEmpty(), textBackdrop)
                     }

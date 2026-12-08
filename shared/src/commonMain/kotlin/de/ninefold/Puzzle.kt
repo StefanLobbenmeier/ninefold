@@ -19,7 +19,7 @@ data class CellPosition(val row: Int, val column: Int) {
     fun index(size: Int): Int = row * size + column
 }
 @Serializable
-data class CellState(val value: Int? = null, val given: Boolean = false, val cornerNotes: Set<Int> = emptySet(), val centreNotes: Set<Int> = emptySet(), val colours: Set<Int> = emptySet(), val penMarks: Set<PenMark> = emptySet())
+data class CellState(val value: Int? = null, val given: Boolean = false, val cornerNotes: Set<Int> = emptySet(), val centreNotes: Set<Int> = emptySet(), val colours: Set<Int> = emptySet(), val penMarks: Set<PenMark> = emptySet(), val fogEntry: Int? = null)
 /** A null total preserves an unlabelled cage; its sum may be specified only in the rules. */
 @Serializable
 data class KillerCage(

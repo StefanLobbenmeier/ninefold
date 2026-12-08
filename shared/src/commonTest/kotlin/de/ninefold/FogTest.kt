@@ -45,6 +45,20 @@ class FogTest {
         assertEquals(81, puzzle.copy(fogLights = null, fogLinks = null).litCells(cells).size)
     }
 
+    @Test fun regularFogKeepsGivensHiddenUntilRevealed() {
+        val hiddenGiven = CellPosition(2, 2)
+        val regular = SudokuFixtures.classic.copy(fogLights = setOf(initial))
+        val cells = regular.startingCells().toMutableList()
+        assertTrue(cells[initial.index].given)
+        assertTrue(cells[hiddenGiven.index].given)
+        assertEquals(setOf(initial), regular.litCells(cells))
+        val guessed = regular.applyFogInput(cells, setOf(hiddenGiven), InputMode.Digit, 8)
+        assertEquals(setOf(initial, hiddenGiven), regular.litCells(guessed))
+
+        cells[first.index] = CellState(value = regular.solution!![first.index].cellSymbolOrNull())
+        assertEquals((0..2).flatMap { row -> (0..2).map { CellPosition(row, it) } }.toSet(), regular.litCells(cells))
+    }
+
     @Test fun dynamicFogSurvivesSharingAndSavedGames() {
         assertEquals(puzzle, puzzleFromShareLink(puzzleShareLink(puzzle)))
         val storage = MemoryAppStorage()

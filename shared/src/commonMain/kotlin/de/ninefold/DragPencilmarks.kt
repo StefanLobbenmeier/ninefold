@@ -14,7 +14,7 @@ internal fun clearDraggedPencilmarks(
     val next = cells.toMutableList()
     fun cell(position: CellPosition): CellState {
         val state = next[position.index(puzzle.size)]
-        return if (state.given && position !in lit) CellState() else state
+        return if (state.given && position !in lit) state.withoutGiven() else state
     }
 
     val rulesByCell = puzzle.sudokuRules().flatMap { rule -> rule.cells.map { it to rule } }
