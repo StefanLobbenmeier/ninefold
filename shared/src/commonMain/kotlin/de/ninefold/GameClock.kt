@@ -41,7 +41,8 @@ internal fun Puzzle.isComplete(cells: List<CellState>): Boolean {
 }
 
 /** A completion attempt is checked independently of the player's feedback preferences. */
-internal fun Puzzle.completionCheck(cells: List<CellState>): PuzzleCheckResult? {
+internal fun Puzzle.completionCheck(storedCells: List<CellState>): PuzzleCheckResult? {
+    val cells = visibleCells(storedCells)
     val letters = hasLetterSymbols
     val answers = solutionSymbols
     if (cells.size != cellCount || cells.withIndex().any { (index, cell) ->

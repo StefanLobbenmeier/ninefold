@@ -11,7 +11,7 @@ internal fun Puzzle.litCells(cells: List<CellState>): Set<CellPosition> {
         if (fogLinks != null) {
             fogLinks.forEach { link ->
                 if (link.triggers.all { position ->
-                    val value = cells.getOrNull(position.index(gridSize))?.value
+                    val value = cells.getOrNull(position.index(gridSize))?.enteredValue()
                     value != null && (solution == null || solution.getOrNull(position.index(gridSize))?.cellSymbolOrNull() == value)
                 }) addAll(link.cells)
             }
@@ -19,8 +19,10 @@ internal fun Puzzle.litCells(cells: List<CellState>): Set<CellPosition> {
         }
         cells.forEachIndexed { index, cell ->
             val position = CellPosition(index / gridSize, index % gridSize)
-            if (cell.given) add(position)
-            else if (cell.value != null && (solution?.getOrNull(index)?.cellSymbolOrNull() == cell.value || solution == null)) {
+            val value = cell.enteredValue() ?: return@forEachIndexed
+            if (cell.given) {
+                if (value == cell.value) add(position)
+            } else if (solution == null || solution.getOrNull(index)?.cellSymbolOrNull() == value) {
                 for (row in position.row - 1..position.row + 1) for (column in position.column - 1..position.column + 1) {
                     if (row in 0 until gridSize && column in 0 until gridSize) add(CellPosition(row, column))
                 }
@@ -29,6 +31,18 @@ internal fun Puzzle.litCells(cells: List<CellState>): Set<CellPosition> {
     }
 }
 
+private fun CellState.enteredValue(): Int? = if (given) fogEntry else value
+
+internal fun CellState.withoutGiven(): CellState = copy(value = fogEntry, given = false, fogEntry = null)
+
+internal fun Puzzle.visibleCells(
+    cells: List<CellState>, lit: Set<CellPosition> = litCells(cells),
+): List<CellState> {
+    if (fogLights == null) return cells
+    return cells.mapIndexed { index, cell ->
+        if (cell.given && CellPosition(index / size, index % size) !in lit) cell.withoutGiven() else cell
+    }
+}
 
 /** Reveal a whole XV/Kropki mark when either of the two cells sharing its edge is lit. */
 internal fun PuzzleOverlay.isRevealedEdgeMark(litCells: Set<CellPosition>): Boolean {

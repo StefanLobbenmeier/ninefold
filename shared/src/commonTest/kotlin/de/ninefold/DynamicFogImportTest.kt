@@ -14,11 +14,26 @@ class DynamicFogImportTest {
                 {"trigger":{"type":"cellvalue","cell":"r1c1-r9c9"},"effect":{"type":"foglight","cells":"r1c1-r9c9"}}
             ]""")
         val puzzle = parseSudokuPadPayload(payload)
-        val initial = setOf(CellPosition(0, 0), CellPosition(0, 1))
+        val given = CellPosition(0, 0)
+        val initial = setOf(CellPosition(0, 1))
         val revealed = initial + setOf(CellPosition(1, 1), CellPosition(2, 2))
         assertEquals(setOf(CellPosition(0, 1)), puzzle.fogLights)
         assertEquals(3, assertNotNull(puzzle.fogLinks).size)
         assertEquals(initial, puzzle.litCells(puzzle.startingCells()))
+        assertEquals(null, puzzle.visibleCells(puzzle.startingCells())[given.index].value)
+        val guessed = puzzle.applyFogInput(puzzle.startingCells(), setOf(given), InputMode.Digit, 4)
+        assertEquals(4, puzzle.visibleCells(guessed)[given.index].value)
+        assertEquals(initial, puzzle.litCells(guessed))
+        val correct = puzzle.applyFogInput(guessed, setOf(given), InputMode.Digit, 5)
+        assertEquals(initial + given, puzzle.litCells(correct))
+        assertEquals(true, puzzle.visibleCells(correct)[given.index].given)
+        val erased = puzzle.applyFogInput(correct, setOf(given), InputMode.Digit, null)
+        assertEquals(initial, puzzle.litCells(erased))
+
+        val storage = MemoryAppStorage()
+        GameRepository(storage).saveGame(SavedGame(puzzle, correct, true))
+        val restored = assertNotNull(GameRepository(storage).game(puzzle))
+        assertEquals(initial + given, puzzle.litCells(restored.cells))
 
         val cells = puzzle.startingCells().toMutableList()
         cells[10] = CellState(value = 8) // Wrong answer must not trigger a reveal.

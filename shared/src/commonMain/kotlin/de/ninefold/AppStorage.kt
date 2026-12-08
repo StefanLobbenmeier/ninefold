@@ -294,7 +294,10 @@ internal class GameRepository(
         fun reconcile(cells: List<CellState>) = cells.mapIndexed { index, cell ->
             val clue = starting[index]
             when {
-                clue.given -> clue.copy(colours = cell.colours, penMarks = cell.penMarks)
+                clue.given -> clue.copy(colours = cell.colours, penMarks = cell.penMarks,
+                    fogEntry = cell.fogEntry.takeIf { puzzle.fogLights != null },
+                    cornerNotes = cell.cornerNotes.takeIf { cell.given && puzzle.fogLights != null }.orEmpty(),
+                    centreNotes = cell.centreNotes.takeIf { cell.given && puzzle.fogLights != null }.orEmpty())
                 cell.given -> CellState(colours = cell.colours, penMarks = cell.penMarks)
                 else -> cell
             }
