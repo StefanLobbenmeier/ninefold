@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -1056,22 +1057,24 @@ private fun BoxScope.PuzzleGraphics(
             val area = Size((item.width * cell * scale).toFloat(), (item.height * cell * scale).toFloat())
             val topLeft = center - Offset(area.width / 2, area.height / 2)
             val cornerRadius = CornerRadius(min(area.width, area.height) / 2f)
-            // Zero-width XV boxes size the text; stroking them paints a line behind the glyph.
-            if (area.width > 0f && area.height > 0f) {
-                item.backgroundColor?.toComposeColor()?.let { color ->
-                    val blendMode = if (color == Color.White && revealedMarks == null) BlendMode.Clear else BlendMode.SrcOver
-                    if (item.rounded) drawRoundRect(faded(color), topLeft, area, cornerRadius, blendMode = blendMode)
-                    else drawRect(faded(color), topLeft, area, blendMode = blendMode)
+            rotate(item.angle.toFloat(), center) {
+                // Zero-width XV boxes size the text; stroking them paints a line behind the glyph.
+                if (area.width > 0f && area.height > 0f) {
+                    item.backgroundColor?.toComposeColor()?.let { color ->
+                        val blendMode = if (color == Color.White && revealedMarks == null) BlendMode.Clear else BlendMode.SrcOver
+                        if (item.rounded) drawRoundRect(faded(color), topLeft, area, cornerRadius, blendMode = blendMode)
+                        else drawRect(faded(color), topLeft, area, blendMode = blendMode)
+                    }
+                    item.borderColor?.toComposeColor()?.let { color ->
+                        if (item.rounded) drawRoundRect(faded(color), topLeft, area, cornerRadius, style = Stroke(item.thickness.toFloat().coerceAtLeast(1f)))
+                        else drawRect(faded(color), topLeft, area, style = Stroke(item.thickness.toFloat().coerceAtLeast(1f)))
+                    }
                 }
-                item.borderColor?.toComposeColor()?.let { color ->
-                    if (item.rounded) drawRoundRect(faded(color), topLeft, area, cornerRadius, style = Stroke(item.thickness.toFloat().coerceAtLeast(1f)))
-                    else drawRect(faded(color), topLeft, area, style = Stroke(item.thickness.toFloat().coerceAtLeast(1f)))
+                item.text?.takeIf(String::isNotEmpty)?.let { text ->
+                    val style = androidx.compose.ui.text.TextStyle(color = faded(item.textColor?.toComposeColor() ?: Ink), fontSize = (max(8f, item.fontSize?.let { (it * cell).toFloat() } ?: (area.height * .48f)) / density).sp, textAlign = TextAlign.Center)
+                    val measured = measurer.measure(text, style)
+                    drawText(measured, topLeft = center - Offset(measured.size.width / 2f, measured.size.height / 2f))
                 }
-            }
-            item.text?.takeIf(String::isNotEmpty)?.let { text ->
-                val style = androidx.compose.ui.text.TextStyle(color = faded(item.textColor?.toComposeColor() ?: Ink), fontSize = (max(8f, item.fontSize?.let { (it * cell).toFloat() } ?: (area.height * .48f)) / density).sp, textAlign = TextAlign.Center)
-                val measured = measurer.measure(text, style)
-                drawText(measured, topLeft = center - Offset(measured.size.width / 2f, measured.size.height / 2f))
             }
         }
         if (revealedMarks != null) {

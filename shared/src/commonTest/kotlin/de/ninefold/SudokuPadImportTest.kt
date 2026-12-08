@@ -243,6 +243,15 @@ class SudokuPadImportTest {
         assertEquals(puzzle, puzzleFromShareLink(puzzleShareLink(puzzle)))
     }
 
+    @Test fun preservesRotatedOverlayArtwork() {
+        val puzzle = parseSudokuPadPayload(SudokuFixtures.sudokuPadPayload(properties =
+            """"underlays":[{"center":[1.5,2.5],"width":0.52,"height":0.52,"borderColor":"#000000","angle":45}]"""))
+        val diamond = puzzle.underlays.single()
+        assertEquals(45.0, diamond.angle)
+        assertTrue(puzzle.importOmissions.none { it.path.endsWith(".angle") })
+        assertEquals(puzzle, puzzleFromShareLink(puzzleShareLink(puzzle)))
+    }
+
     @Test fun importsFpuzzlesLineOutlineColorsForEveryPath() {
         val puzzle = parseSudokuPadPayload(SudokuFixtures.fpuzzlesPayload(properties = """"line":[
             {"lines":[["R1C1","R1C2"],["R2C1","R2C2"]],"outlineC":"#3366FF"},
