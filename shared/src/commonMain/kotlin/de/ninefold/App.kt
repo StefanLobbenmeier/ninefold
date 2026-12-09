@@ -714,9 +714,16 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
     val hasOutside = padCells > 0f
     val litCells = remember(puzzle, cells) { puzzle.litCells(cells) }
     val visibleCells = remember(puzzle, cells, litCells) { puzzle.visibleCells(cells, litCells) }
+    // Multi-cell underlay fills are board artwork. Small edge and intersection clues can cover grid strokes.
+    val backgroundUnderlays = remember(puzzle) {
+        puzzle.underlays.filter {
+            it.backgroundColor != null && it.text.isNullOrEmpty() && (it.width > 1 || it.height > 1)
+        }
+    }
     val revealedMarks = remember(puzzle, litCells) {
         if (puzzle.fogLights == null) emptyList() else (puzzle.underlays + puzzle.overlays).filter {
-            it.isRevealedEdgeMark(litCells) || it.isRevealedQuadruple(puzzle.quadruples, litCells)
+            it !in backgroundUnderlays &&
+                (it.isRevealedEdgeMark(litCells) || it.isRevealedQuadruple(puzzle.quadruples, litCells))
         }
     }
     val hiddenEdgeMarks = remember(puzzle, revealedMarks) {
@@ -735,10 +742,11 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
         }
         // Reserve the extra divider width; match the pixel rounding used by layout spacers.
         val boxGap = if (puzzle.size != 9 || puzzle.regions != null) 0.dp else with(density) { (1.5.dp - .55.dp).roundToPx().toDp() }
-        val imageOverlay = puzzle.boardImage?.takeIf { it.overlay }
+        val imageOverlay = puzzle.boardImage?.takeIf { it.overlay && !it.dataUri.startsWith("data:image/svg+xml;base64,") }
         Box(Modifier.fillMaxSize().background(if (hasOutside) Paper else Color.White)) {
             Box(Modifier.fillMaxSize().padding(inset).background(Color.White))
-            puzzle.boardImage?.takeUnless { it.overlay }?.let { BoardImage(it, Modifier.matchParentSize()) }
+            puzzle.boardImage?.takeUnless { it == imageOverlay }?.let { BoardImage(it, Modifier.matchParentSize()) }
+            if (backgroundUnderlays.isNotEmpty()) PuzzleGraphics(puzzle, inset, boxGap, measurer, backgroundUnderlays)
             if (imageOverlay == null) Canvas(Modifier.fillMaxSize().padding(inset)) {
                 val x = BoardAxis(size.width, boxGap.toPx(), puzzle.size)
                 val y = BoardAxis(size.height, boxGap.toPx(), puzzle.size)
@@ -750,9 +758,9 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
                     }
                 }
             }
-            // Grid is the background for all constraint artwork, regardless of clue type.
-            GridLines(puzzle, inset, boxGap, hiddenEdgeMarks = hiddenEdgeMarks)
-            PuzzleGraphics(puzzle, inset, boxGap, measurer, hiddenOverlays = revealedMarks + hiddenEdgeMarks, fadedOutsideClues = fadedOutsideClues, fadedOutsideArrows = fadedOutsideArrows)
+            val gridGapExclusions = hiddenEdgeMarks + backgroundUnderlays
+            GridLines(puzzle, inset, boxGap, gridGapExclusions = gridGapExclusions)
+            PuzzleGraphics(puzzle, inset, boxGap, measurer, hiddenOverlays = revealedMarks + gridGapExclusions, fadedOutsideClues = fadedOutsideClues, fadedOutsideArrows = fadedOutsideArrows)
             imageOverlay?.let { BoardImage(it, Modifier.matchParentSize()) }
             val activePen = penInput.takeIf { interactive }
             var penPreview by remember(puzzle.size, activePen != null) { mutableStateOf(emptyList<PenMark>()) }
@@ -778,7 +786,7 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
                 }
             }
             // Fog covers artwork, but its hidden cells still need visible boundaries.
-            if (puzzle.fogLights != null) GridLines(puzzle, inset, boxGap, litCells, hiddenEdgeMarks)
+            if (puzzle.fogLights != null) GridLines(puzzle, inset, boxGap, litCells, gridGapExclusions)
             PenLayer(puzzle.size, cells, inset, boxGap, penPreview)
             Box(Modifier.fillMaxSize().padding(inset).then(
                 if (!interactive || onDragSelection == null || penInput != null) Modifier else Modifier.pointerInput(puzzle) {
@@ -947,7 +955,7 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
 @Composable
 private fun GridLines(
     puzzle: Puzzle, inset: Dp, boxGap: Dp, litCells: Set<CellPosition>? = null,
-    hiddenEdgeMarks: List<PuzzleOverlay> = emptyList(),
+    gridGapExclusions: List<PuzzleOverlay> = emptyList(),
 ) {
     Canvas(Modifier.fillMaxSize().padding(inset)) {
         val thin = .55.dp.toPx()
@@ -969,7 +977,7 @@ private fun GridLines(
         }
         // White clue fills erase only grid strokes, leaving cell colours and notes intact.
         val clueGaps = Path().apply {
-            (puzzle.underlays + puzzle.overlays).filter { it !in hiddenEdgeMarks && it.backgroundColor?.toComposeColor() == Color.White }.forEach { item ->
+            (puzzle.underlays + puzzle.overlays).filter { it !in gridGapExclusions && it.backgroundColor?.toComposeColor() == Color.White }.forEach { item ->
                 val scale = if (item.isKropkiDot()) .75f else 1f
                 val width = (item.width * horizontal.cellSize * scale).toFloat()
                 val height = (item.height * horizontal.cellSize * scale).toFloat()
@@ -1039,7 +1047,7 @@ private fun DrawScope.drawConstraintLine(points: List<Offset>, color: Color, wid
 @Composable
 private fun BoxScope.PuzzleGraphics(
     puzzle: Puzzle, inset: Dp, boxGap: Dp, measurer: androidx.compose.ui.text.TextMeasurer,
-    revealedMarks: List<PuzzleOverlay>? = null, hiddenOverlays: List<PuzzleOverlay> = emptyList(),
+    standaloneOverlays: List<PuzzleOverlay>? = null, hiddenOverlays: List<PuzzleOverlay> = emptyList(),
     fadedOutsideClues: Set<PuzzleOverlay> = emptySet(),
     fadedOutsideArrows: Set<PuzzleArrow> = emptySet(),
 ) {
@@ -1061,7 +1069,7 @@ private fun BoxScope.PuzzleGraphics(
                 // Zero-width XV boxes size the text; stroking them paints a line behind the glyph.
                 if (area.width > 0f && area.height > 0f) {
                     item.backgroundColor?.toComposeColor()?.let { color ->
-                        val blendMode = if (color == Color.White && revealedMarks == null) BlendMode.Clear else BlendMode.SrcOver
+                        val blendMode = if (color == Color.White && standaloneOverlays == null) BlendMode.Clear else BlendMode.SrcOver
                         if (item.rounded) drawRoundRect(faded(color), topLeft, area, cornerRadius, blendMode = blendMode)
                         else drawRect(faded(color), topLeft, area, blendMode = blendMode)
                     }
@@ -1077,8 +1085,8 @@ private fun BoxScope.PuzzleGraphics(
                 }
             }
         }
-        if (revealedMarks != null) {
-            revealedMarks.forEach(::overlay)
+        if (standaloneOverlays != null) {
+            standaloneOverlays.forEach(::overlay)
             return@Canvas
         }
         puzzle.underlays.filterNot { it in hiddenOverlays }.forEach(::overlay)
