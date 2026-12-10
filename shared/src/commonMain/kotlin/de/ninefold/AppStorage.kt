@@ -41,6 +41,7 @@ expect fun platformAppStorage(): AppStorage
 internal data class CheckingSettings(
     val catalogProgress: String = "All", val catalogDifficulty: String = "All",
     val catalogRules: Set<String> = emptySet(),
+    val catalogSort: CatalogSort = CatalogSort.Newest,
     val letters: Boolean = false, val inputMode: String = "Digit", val multiSelect: Boolean = false,
     val rules: Boolean = true, val automaticRules: Boolean = true,
     val specialRules: Boolean = true, val solution: Boolean = true, val automaticSolution: Boolean = true,
