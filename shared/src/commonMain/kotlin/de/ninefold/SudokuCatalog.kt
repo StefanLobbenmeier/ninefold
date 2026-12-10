@@ -69,6 +69,7 @@ internal fun SudokuCatalog(repository: SudokuIndexRepository, games: GameReposit
     val browseScroll = rememberLazyListState()
     val progressFilter = CatalogProgress.entries.firstOrNull { it.name == games.settings.catalogProgress } ?: CatalogProgress.All
     val difficultyFilter = CatalogDifficulty.entries.firstOrNull { it.name == games.settings.catalogDifficulty } ?: CatalogDifficulty.All
+    val sort = games.settings.catalogSort
     val completedUrls = remember(games.games) {
         games.games.values.filter { it.completed }.mapNotNull { it.puzzle.sourceUrl }.toSet()
     }
@@ -81,10 +82,11 @@ internal fun SudokuCatalog(repository: SudokuIndexRepository, games: GameReposit
                 it.rules.containsAll(selectedRules)
         }
     }
-    fun scrollToFilters() { scope.launch { browseScroll.scrollToItem(0) } }
+    val sortedEntries = remember(filteredEntries, sort) { sort.apply(filteredEntries) }
+    fun scrollToTop() { scope.launch { browseScroll.scrollToItem(0) } }
     fun resetFilters() {
         games.saveSettings(games.settings.copy(catalogProgress = CatalogProgress.All.name, catalogDifficulty = CatalogDifficulty.All.name, catalogRules = emptySet()))
-        scrollToFilters()
+        scrollToTop()
     }
 
     fun reimport(sourceUrl: String, title: String, videoUrl: String?) {
@@ -224,14 +226,19 @@ internal fun SudokuCatalog(repository: SudokuIndexRepository, games: GameReposit
             }
             if (entries.isNotEmpty()) item {
                 CatalogFilters(filteredEntries.size, entries.size, progressFilter, difficultyFilter,
-                    onProgress = { games.saveSettings(games.settings.copy(catalogProgress = it.name)); scrollToFilters() },
-                    onDifficulty = { games.saveSettings(games.settings.copy(catalogDifficulty = it.name)); scrollToFilters() }, onReset = ::resetFilters,
+                    onProgress = { games.saveSettings(games.settings.copy(catalogProgress = it.name)); scrollToTop() },
+                    onDifficulty = { games.saveSettings(games.settings.copy(catalogDifficulty = it.name)); scrollToTop() }, onReset = ::resetFilters,
+                    sort = sort,
+                    onSort = {
+                        games.saveSettings(games.settings.copy(catalogSort = it))
+                        scrollToTop()
+                    },
                     availableRules = availableRules,
                     selectedRules = selectedRules,
                     onRule = { rule ->
                         val next = if (rule in selectedRules) selectedRules - rule else selectedRules + rule
                         games.saveSettings(games.settings.copy(catalogRules = next))
-                        scrollToFilters()
+                        scrollToTop()
                     },
                     summary = index?.let { current ->
                         val ready = current.entries.count { statuses[it.id] == DownloadStatus.Ready }
@@ -245,7 +252,7 @@ internal fun SudokuCatalog(repository: SudokuIndexRepository, games: GameReposit
                 }
             }
             items(
-                filteredEntries,
+                sortedEntries,
                 key = { "catalog.${it.id}" },
                 contentType = { "catalog-game" },
             ) { entry ->

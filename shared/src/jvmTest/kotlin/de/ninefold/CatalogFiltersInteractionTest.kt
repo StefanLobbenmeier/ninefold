@@ -6,6 +6,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import org.junit.Rule
 import org.junit.Test
+import kotlin.test.assertTrue
 
 class CatalogFiltersInteractionTest {
     @get:Rule val compose = createComposeRule()
@@ -23,6 +24,11 @@ class CatalogFiltersInteractionTest {
         compose.setContent {
             MaterialTheme { SudokuCatalog(index, games, rememberCoroutineScope(), browseTab = true, onTab = {}) {} }
         }
+        compose.onNodeWithText("Sort").performClick()
+        compose.onNodeWithText("Hardest first · longest video").performClick()
+        val longTop = compose.onNodeWithText("Long unsolved puzzle").getUnclippedBoundsInRoot().top
+        val shortTop = compose.onNodeWithText("Short solved puzzle").getUnclippedBoundsInRoot().top
+        assertTrue(longTop < shortTop)
         compose.onNodeWithText("Filters").performClick()
         compose.onNodeWithText("Solved", useUnmergedTree = true).performClick()
         compose.onNodeWithText("1 of 2 puzzles").assertExists()

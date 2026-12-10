@@ -43,6 +43,7 @@ internal enum class CatalogDifficulty(val label: String) {
 internal fun CatalogFilters(
     count: Int, total: Int, progress: CatalogProgress, difficulty: CatalogDifficulty,
     onProgress: (CatalogProgress) -> Unit, onDifficulty: (CatalogDifficulty) -> Unit, onReset: () -> Unit,
+    sort: CatalogSort, onSort: (CatalogSort) -> Unit,
     summary: String? = null,
     availableRules: Set<String> = emptySet(),
     selectedRules: Set<String> = emptySet(),
@@ -70,7 +71,7 @@ internal fun CatalogFilters(
                 }
                 Text("Progress", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium)
                 CatalogProgress.entries.forEach { option ->
-                    FilterOption(option.label, progress == option) { onProgress(option) }
+                    CatalogMenuOption(option.label, progress == option) { onProgress(option) }
                 }
                 HorizontalDivider()
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -78,7 +79,7 @@ internal fun CatalogFilters(
                     Text("GAS by source; other levels by video length, not your solve time.", style = MaterialTheme.typography.bodySmall)
                 }
                 CatalogDifficulty.entries.forEach { option ->
-                    FilterOption(option.label, difficulty == option) { onDifficulty(option) }
+                    CatalogMenuOption(option.label, difficulty == option) { onDifficulty(option) }
                 }
                 val rules = CatalogRule.entries.filter {
                     it.ordinal <= CatalogRule.KillerCages.ordinal || it.name in availableRules || it.name in selectedRules
@@ -88,16 +89,17 @@ internal fun CatalogFilters(
                     Text("Rules · match all selected", Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         style = MaterialTheme.typography.labelMedium)
                     rules.forEach { rule ->
-                        FilterOption(rule.label, rule.name in selectedRules) { onRule(rule.name) }
+                        CatalogMenuOption(rule.label, rule.name in selectedRules) { onRule(rule.name) }
                     }
                 }
             }
         }
+        CatalogSortMenu(sort, onSort)
     }
 }
 
 @Composable
-private fun FilterOption(label: String, isSelected: Boolean, onClick: () -> Unit) {
+internal fun CatalogMenuOption(label: String, isSelected: Boolean, onClick: () -> Unit) {
     DropdownMenuItem(
         text = { Text(label) }, onClick = onClick,
         modifier = Modifier.semantics { selected = isSelected },
