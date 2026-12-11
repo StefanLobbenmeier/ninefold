@@ -40,6 +40,31 @@ class DragPencilmarksTest {
         assertEquals(hiddenGiven, drag(hiddenGiven, c, b, puzzle = puzzle))
     }
 
+    @Test fun dragClearsBothKindsOfNotesOnAHiddenGivenWithoutUsingItsValue() {
+        val puzzle = empty.copy(givens = "28", fogLights = setOf(a))
+        val cells = puzzle.startingCells().toMutableList().apply {
+            this[b.index] = this[b.index].copy(centreNotes = setOf(2, 8, 9), cornerNotes = setOf(2, 8))
+            this[c.index] = notes(8, 9)
+        }
+        val result = drag(cells, a, b, c, puzzle = puzzle)
+        assertEquals(cells[b.index].copy(centreNotes = setOf(8, 9), cornerNotes = setOf(8)), result[b.index])
+        assertEquals(cells[c.index], result[c.index])
+        assertEquals(cells, drag(cells, a, b, puzzle = puzzle.copy(fogLights = setOf(a, b))))
+    }
+
+    @Test fun dragEntersADeducedDigitOnAHiddenGiven() {
+        val puzzle = empty.copy(givens = "28", fogLights = setOf(a))
+        val cells = puzzle.startingCells().toMutableList()
+        val given = cells[b.index]
+        for (candidate in listOf(8, 9)) {
+            cells[b.index] = given.copy(centreNotes = setOf(2, candidate))
+            val result = drag(cells, a, b, puzzle = puzzle)
+            assertEquals(given.copy(centreNotes = setOf(candidate), fogEntry = candidate), result[b.index])
+            assertEquals(candidate, puzzle.visibleCells(result)[b.index].value)
+            assertEquals(candidate == given.value, b in puzzle.litCells(result))
+        }
+    }
+
     @Test fun pairMustBeVisitedBeforeItsTarget() {
         val cells = board(a to notes(2, 8), b to notes(2, 8), c to notes(2, 3, 8))
         assertEquals(3, drag(cells, a, b, c)[c.index].value)

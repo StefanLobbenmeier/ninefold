@@ -26,7 +26,8 @@ internal fun clearDraggedPencilmarks(
             previous.clear()
             continue
         }
-        val old = next[target.index(puzzle.size)]
+        val index = target.index(puzzle.size)
+        val old = cell(target)
         if (visited.add(target) && target in targets && !old.given && old.value == null) {
             val digits = 1..puzzle.size
             val activeRules = rulesByCell[target].orEmpty().mapNotNull { rule ->
@@ -49,7 +50,10 @@ internal fun clearDraggedPencilmarks(
                     old.copy(value = centre.single(), centreNotes = centre, cornerNotes = corner)
                 else -> old.copy(centreNotes = centre, cornerNotes = corner)
             }
-            next[target.index(puzzle.size)] = replacement
+            val stored = next[index]
+            next[index] = if (stored.given) {
+                replacement.copy(value = stored.value, given = true, fogEntry = replacement.value)
+            } else replacement
         }
         previous.add(target)
     }
