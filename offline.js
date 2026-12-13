@@ -111,3 +111,24 @@ window.ninefoldUpdate = (() => {
     }
     return api;
 })();
+
+window.ninefoldIndexCache = (() => {
+    // Share the existing catalog entry with the service worker.
+    const cacheName = 'ninefold-offline-data-v1';
+    const url = 'https://stefanlobbenmeier.github.io/sudoku-index/index.json';
+    const legacyKey = 'ninefold.sudoku-index.v1';
+    const read = async () => {
+        const response = await caches.match(url, { cacheName });
+        return response?.ok ? await response.text() : null;
+    };
+    return {
+        read,
+        async write(payload) {
+            const cache = await caches.open(cacheName);
+            await cache.put(url, new Response(payload, { headers: { 'Content-Type': 'application/json' } }));
+            return await read() === payload;
+        },
+        readLegacy: () => localStorage.getItem(legacyKey),
+        removeLegacy: () => localStorage.removeItem(legacyKey),
+    };
+})();
