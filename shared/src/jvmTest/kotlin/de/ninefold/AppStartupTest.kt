@@ -162,13 +162,14 @@ class AppStartupTest {
     fun savedCatalogOpensOfflineWithoutRefreshing() {
         val storage = MemoryAppStorage()
         val url = "https://sudokupad.app/synthetic-offline"
+        val thumbnailUrl = "https://i.ytimg.com/vi/aaaaaaaaaaa/hqdefault.jpg"
         val puzzle = SudokuFixtures.empty.copy(title = "Offline puzzle", sourceUrl = url)
         storage.write("ninefold.puzzle.$url.v1", Json.encodeToString(puzzle))
         val cache = MemorySudokuIndexCache()
         runBlocking {
             cache.write("""{"schemaVersion":1,"generatedAt":"2026-10-12","sources":[],"entries":[
                 {"id":"offline","sourceId":"test","title":"Offline puzzle","publishedAt":"2026-10-12",
-                "puzzleUrl":"$url","metadata":{"thumbnailUrl":"https://example.com/synthetic.jpg"}}
+                "puzzleUrl":"$url","metadata":{"thumbnailUrl":"$thumbnailUrl"}}
             ]}""")
         }
         var refreshes = 0
@@ -176,10 +177,18 @@ class AppStartupTest {
             refreshes++
             error("No connection")
         }
-        compose.setContent { App(storage = storage, indexRepository = repository) }
+        val thumbnailRequests = mutableListOf<Pair<String, Boolean>>()
+        compose.setContent {
+            App(storage = storage, indexRepository = repository, resolveThumbnail = { image, cacheOnly ->
+                thumbnailRequests += image to cacheOnly
+                "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+            })
+        }
         compose.onNodeWithText("Browse").performClick()
         compose.onNodeWithText("Refreshing puzzles…").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Play Offline puzzle").assertIsEnabled().performClick()
+        compose.onNodeWithText("Video puzzle").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { assertEquals(listOf(thumbnailUrl to true), thumbnailRequests) }
+        compose.onNodeWithContentDescription("Play Offline puzzle").performScrollTo().assertIsEnabled().performClick()
         compose.onNodeWithText("Okay, start puzzle").assertIsDisplayed()
         compose.runOnIdle { assertEquals(0, refreshes) }
         compose.onNodeWithText("Okay, start puzzle").performClick()

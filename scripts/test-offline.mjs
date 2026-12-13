@@ -517,28 +517,70 @@ test('playing pauses update checks and defers cross-tab reload until browsing', 
 });
 
 
-test('browse thumbnails persist offline and failed downloads are not cached', async () => {
+function browserThumbnails(caches, fetch) {
+    const window = {};
+    vm.runInNewContext(registrationSource, {
+        window, navigator: {}, URL, caches, fetch,
+        FileReader: class {
+            async readAsDataURL(blob) {
+                this.result = `data:${blob.type};base64,${Buffer.from(await blob.arrayBuffer()).toString('base64')}`;
+                this.onload();
+            }
+        },
+    });
+    return window.ninefoldThumbnailCache;
+}
+
+const thumbnailResponse = () => new Response('synthetic thumbnail', { headers: { 'Content-Type': 'image/jpeg' } });
+const thumbnailData = 'data:image/jpeg;base64,' + Buffer.from('synthetic thumbnail').toString('base64');
+
+test('Browse saves thumbnails on the first visit and reads them before refreshing', async () => {
     const caches = storage();
     const url = 'https://i.ytimg.com/vi/aaaaaaaaaaa/hqdefault.jpg';
-    const online = worker(old, caches, () => new Response('synthetic thumbnail'));
-    assert.equal(await (await online.dispatch('fetch', new Request(url))).text(), 'synthetic thumbnail');
-    const offline = worker(old, caches, () => { throw new Error('No internet'); });
-    assert.equal(await (await offline.dispatch('fetch', new Request(url))).text(), 'synthetic thumbnail');
-    assert.equal(offline.requests.length, 0);
     const missing = 'https://i.ytimg.com/vi/bbbbbbbbbbb/hqdefault.jpg';
-    const failing = worker(old, caches, () => new Response('missing', { status: 404 }));
-    assert.equal((await failing.dispatch('fetch', new Request(missing))).status, 404);
-    assert.equal(await (await caches.open('ninefold-thumbnails-v1')).match(missing), undefined);
+    const requests = [];
+    const firstVisit = browserThumbnails(caches, request => {
+        requests.push(request);
+        return request === url ? thumbnailResponse() : new Response('missing', { status: 404 });
+    });
+    assert.equal(await firstVisit.resolve(url, false), thumbnailData);
+    assert.equal(await firstVisit.resolve(missing, false), null);
+    assert.deepEqual(requests, [url, missing]);
+    const saved = await caches.open('ninefold-thumbnails-v1');
+    assert.equal(await saved.match(missing), undefined);
+
+    const offlineRequests = [];
+    const returningVisit = browserThumbnails(caches, request => {
+        offlineRequests.push(request);
+        throw new Error('No internet');
+    });
+    assert.equal(await returningVisit.resolve(url, true), thumbnailData);
+    assert.equal(await returningVisit.resolve(missing, true), null);
+    assert.equal(await returningVisit.resolve(url, false), thumbnailData);
+    assert.deepEqual(offlineRequests, []);
 });
 
-test('thumbnail cache is bounded and does not intercept unrelated images', async () => {
+test('thumbnail cache is bounded and unrelated images keep their original URLs', async () => {
     const caches = storage();
-    const online = worker(old, caches, () => new Response('synthetic thumbnail'));
-    for (let i = 0; i < 201; i++) {
-        await online.dispatch('fetch', new Request(`https://i.ytimg.com/vi/${String(i).padStart(11, '0')}/hqdefault.jpg`));
-    }
+    const thumbnails = browserThumbnails(caches, thumbnailResponse);
     const cache = await caches.open('ninefold-thumbnails-v1');
+    const oldest = 'https://i.ytimg.com/vi/00000000000/hqdefault.jpg';
+    await cache.put(oldest, thumbnailResponse());
+    assert.equal(await thumbnails.resolve(oldest, true), thumbnailData);
+    for (let i = 1; i < 201; i++) {
+        await thumbnails.resolve(`https://i.ytimg.com/vi/${String(i).padStart(11, '0')}/hqdefault.jpg`, false);
+    }
     assert.equal((await cache.keys()).length, 200);
-    assert.equal(await cache.match('https://i.ytimg.com/vi/00000000000/hqdefault.jpg'), undefined);
-    assert.equal(await online.dispatch('fetch', new Request('https://example.test/unrelated.jpg')), undefined);
+    assert.equal(await cache.match(oldest), undefined);
+    const unrelated = 'https://example.test/unrelated.jpg';
+    assert.equal(await thumbnails.resolve(unrelated, false), unrelated);
+    assert.equal(await thumbnails.resolve(unrelated, true), null);
+});
+
+test('unavailable Cache Storage still allows Browse to load thumbnails after refresh', async () => {
+    const thumbnails = browserThumbnails({
+        async match() { throw new Error('Storage disabled'); },
+        async open() { throw new Error('Storage disabled'); },
+    }, thumbnailResponse);
+    assert.equal(await thumbnails.resolve('https://i.ytimg.com/vi/aaaaaaaaaaa/hqdefault.jpg', false), thumbnailData);
 });

@@ -4,8 +4,6 @@ const scope = new URL(self.registration.scope);
 // CacheStorage is shared by every worker on this origin, including PR previews.
 const APP_CACHE_PREFIX = `ninefold-app-${encodeURIComponent(scope.href)}:`;
 const APP_CACHE = APP_CACHE_PREFIX + RELEASE?.version;
-const THUMBNAIL_CACHE = 'ninefold-thumbnails-v1';
-const MAX_THUMBNAILS = 200;
 const DATA_CACHE = 'ninefold-offline-data-v1';
 const INDEX_URL = 'https://stefanlobbenmeier.github.io/sudoku-index/index.json';
 const isLegacyPuzzle = url =>
@@ -124,20 +122,15 @@ self.addEventListener('fetch', event => {
         })());
         return;
     }
-    const thumbnail = url.origin === 'https://i.ytimg.com' && /^\/vi\/[A-Za-z0-9_-]{11}\/[A-Za-z0-9_-]+\.jpg$/.test(url.pathname);
-    if (!isFontAsset(url) && !thumbnail) return;
+    if (!isFontAsset(url)) return;
     event.respondWith((async () => {
-        const cache = await caches.open(thumbnail ? THUMBNAIL_CACHE : DATA_CACHE);
+        const cache = await caches.open(DATA_CACHE);
         const saved = await cache.match(event.request);
         if (saved) return saved;
         const response = await fetch(event.request);
         if (response.ok) {
             try {
                 await cache.put(event.request, response.clone());
-                if (thumbnail) {
-                    const keys = await cache.keys();
-                    for (const key of keys.slice(0, Math.max(0, keys.length - MAX_THUMBNAILS))) await cache.delete(key);
-                }
             } catch { /* Cache may be full. */ }
         }
         return response;

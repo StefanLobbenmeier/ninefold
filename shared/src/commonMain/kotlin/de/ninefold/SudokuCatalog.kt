@@ -42,7 +42,17 @@ internal enum class DownloadStatus(val label: String) {
 }
 
 @Composable
-internal fun SudokuCatalog(repository: SudokuIndexRepository, games: GameRepository, downloadScope: CoroutineScope, appUpdateState: AppUpdateState = AppUpdateState.None, onApplyUpdate: () -> Unit = {}, browseTab: Boolean = false, onTab: ((Boolean) -> Unit)? = null, onOpen: (Puzzle) -> Unit) {
+internal fun SudokuCatalog(
+    repository: SudokuIndexRepository,
+    games: GameRepository,
+    downloadScope: CoroutineScope,
+    appUpdateState: AppUpdateState = AppUpdateState.None,
+    onApplyUpdate: () -> Unit = {},
+    browseTab: Boolean = false,
+    onTab: ((Boolean) -> Unit)? = null,
+    resolveThumbnail: (suspend (url: String, cacheOnly: Boolean) -> String?)? = null,
+    onOpen: (Puzzle) -> Unit,
+) {
     var localTab by remember { mutableStateOf(false) }
     val browsing = if (onTab == null) localTab else browseTab
     fun switchTab(value: Boolean) { if (onTab == null) localTab = value else onTab(value) }
@@ -263,6 +273,8 @@ internal fun SudokuCatalog(repository: SudokuIndexRepository, games: GameReposit
                 contentType = { "catalog-game" },
             ) { entry ->
                 val status = statuses[entry.id] ?: DownloadStatus.Available
+                val thumbnail = catalogThumbnailModel(entry.thumbnailUrl, cached, resolveThumbnail)
+                val showThumbnail = thumbnail != null || (!cached && entry.thumbnailUrl != null)
                 val openPuzzle: () -> Unit = {
                     opening = entry.id
                     openError = null
@@ -294,7 +306,7 @@ internal fun SudokuCatalog(repository: SudokuIndexRepository, games: GameReposit
                         val wide = maxWidth >= 600.dp
                         val details: @Composable () -> Unit = {
                             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                if ((cached || entry.thumbnailUrl == null) && status == DownloadStatus.Ready) games.cachedPuzzle(entry)?.let { puzzle ->
+                                if (!showThumbnail && status == DownloadStatus.Ready) games.cachedPuzzle(entry)?.let { puzzle ->
                                     val saved = games.game(puzzle)
                                     PuzzlePreview(puzzle, saved?.cells ?: remember(puzzle) { puzzle.startingCells() },
                                         Modifier.size(80.dp), saved?.automaticColours ?: emptyMap())
@@ -316,14 +328,12 @@ internal fun SudokuCatalog(repository: SudokuIndexRepository, games: GameReposit
                         }
                         if (wide) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                entry.thumbnailUrl?.takeUnless { cached }?.let {
-                                    VideoThumbnail(it, entry.durationSeconds, Modifier.width(240.dp))
-                                }
+                                if (showThumbnail) VideoThumbnail(thumbnail, entry.durationSeconds, Modifier.width(240.dp))
                                 Box(Modifier.weight(1f)) { details() }
                             }
                         } else {
                             Column {
-                                entry.thumbnailUrl?.takeUnless { cached }?.let { VideoThumbnail(it, entry.durationSeconds) }
+                                if (showThumbnail) VideoThumbnail(thumbnail, entry.durationSeconds)
                                 details()
                             }
                         }

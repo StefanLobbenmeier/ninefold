@@ -132,3 +132,50 @@ window.ninefoldIndexCache = (() => {
         removeLegacy: () => localStorage.removeItem(legacyKey),
     };
 })();
+
+window.ninefoldThumbnailCache = (() => {
+    // Keep thumbnails saved by earlier service workers.
+    const cacheName = 'ninefold-thumbnails-v1';
+    const maxThumbnails = 200;
+    const thumbnailPath = /^\/vi\/[A-Za-z0-9_-]{11}\/[A-Za-z0-9_-]+\.jpg$/;
+    const isImage = response => response?.ok && response.headers.get('Content-Type')?.startsWith('image/');
+    const imageData = async response => {
+        const blob = await response.blob();
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(blob);
+        });
+    };
+
+    return {
+        async resolve(value, cacheOnly) {
+            let url;
+            try { url = new URL(value); } catch { return null; }
+            if (url.origin !== 'https://i.ytimg.com' || !thumbnailPath.test(url.pathname)) {
+                return cacheOnly ? null : value;
+            }
+
+            try {
+                const saved = await caches.match(url.href, { cacheName });
+                if (isImage(saved)) return await imageData(saved);
+            } catch { /* The browser may have disabled storage. */ }
+            if (cacheOnly) return null;
+
+            try {
+                const response = await fetch(url.href);
+                if (!isImage(response)) return null;
+                try {
+                    const cache = await caches.open(cacheName);
+                    await cache.put(url.href, response.clone());
+                    const keys = await cache.keys();
+                    for (const key of keys.slice(0, Math.max(0, keys.length - maxThumbnails))) await cache.delete(key);
+                } catch { /* Cache storage may be unavailable. */ }
+                return await imageData(response);
+            } catch {
+                return null;
+            }
+        },
+    };
+})();
