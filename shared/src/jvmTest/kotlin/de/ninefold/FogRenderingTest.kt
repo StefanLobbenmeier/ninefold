@@ -22,6 +22,29 @@ import kotlin.test.assertTrue
 class FogRenderingTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun importedGridLinesStayVisibleAboveFog() {
+        val imported = parseSudokuPadPayload(SudokuFixtures.sudokuPadPayload(properties = """
+            "foglight":[],
+            "lines":[
+                {"target":"cell-grids","wayPoints":[[0.5,0.2],[0.5,0.8]],"color":"#fff","thickness":6},
+                {"wayPoints":[[0.5,1.2],[0.5,1.8]],"color":"#fff","thickness":6}
+            ]
+        """))
+        val puzzle = requireNotNull(puzzleFromShareLink(puzzleShareLink(imported)))
+        compose.setContent {
+            MaterialTheme {
+                SudokuBoard(puzzle, puzzle.startingCells(), emptySet(), emptySet(),
+                    modifier = Modifier.width(450.dp).testTag("board"), onSelect = {})
+            }
+        }
+
+        val pixels = compose.onNodeWithTag("board").captureToImage().toPixelMap()
+        val cell = pixels.width / 9f
+        assertEquals(Color.White, pixels[(cell * .5f).toInt(), (cell * .5f).toInt()])
+        assertEquals(Color(0xFFB4B7B5), pixels[(cell * 1.5f).toInt(), (cell * .5f).toInt()])
+        assertTrue(imported.importOmissions.none { it.path.endsWith(".target") })
+    }
+
     @Test fun killerCageOutlineContinuesToTheFogBoundaryAcrossABoxDivider() {
         val left = CellPosition(2, 2)
         val right = CellPosition(2, 3)
