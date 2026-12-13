@@ -735,6 +735,7 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
             it.isEdgeMark() && it !in revealedMarks
         }
     }
+    val cellGridLines = remember(puzzle.lines) { puzzle.lines.filter(PuzzleLine::onCellGrid) }
     val measurer = rememberTextMeasurer()
     BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(1f)) {
         val boardWidth = maxWidth
@@ -791,6 +792,13 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
             }
             // Fog covers artwork, but its hidden cells still need visible boundaries.
             if (puzzle.fogLights != null) GridLines(puzzle, inset, boxGap, litCells, gridGapExclusions)
+            if (cellGridLines.isNotEmpty()) Canvas(Modifier.matchParentSize().padding(inset)) {
+                val x = BoardAxis(size.width, boxGap.toPx(), puzzle.size)
+                val y = BoardAxis(size.height, boxGap.toPx(), puzzle.size)
+                cellGridLines.forEach { line ->
+                    drawPuzzleLine(line, x.cellSize) { Offset(x.at(it.column), y.at(it.row)) }
+                }
+            }
             PenLayer(puzzle.size, cells, inset, boxGap, penPreview)
             Box(Modifier.fillMaxSize().padding(inset).then(
                 if (!interactive || onDragSelection == null || penInput != null) Modifier else Modifier.pointerInput(puzzle) {
@@ -1048,6 +1056,15 @@ private fun DrawScope.drawConstraintLine(points: List<Offset>, color: Color, wid
     drawPath(path, color, style = Stroke(width, cap = StrokeCap.Round))
 }
 
+private fun DrawScope.drawPuzzleLine(line: PuzzleLine, cellSize: Float, at: (GridPoint) -> Offset) {
+    val color = line.color.toComposeColor() ?: Color.Gray
+    val width = (line.thickness / 50.0 * cellSize).toFloat().coerceAtLeast(2f)
+    drawConstraintLine(line.points.map(at), color, width)
+    if (line.rule.isThermometer && line.drawThermometerBulb) line.points.firstOrNull()?.let { bulb ->
+        drawCircle(color, radius = cellSize * .35f, center = at(bulb))
+    }
+}
+
 @Composable
 private fun BoxScope.PuzzleGraphics(
     puzzle: Puzzle, inset: Dp, boxGap: Dp, measurer: androidx.compose.ui.text.TextMeasurer,
@@ -1094,14 +1111,7 @@ private fun BoxScope.PuzzleGraphics(
             return@Canvas
         }
         puzzle.underlays.filterNot { it in hiddenOverlays }.forEach(::overlay)
-        puzzle.lines.forEach { line ->
-            val color = line.color.toComposeColor() ?: Color.Gray
-            val width = (line.thickness / 50.0 * cell).toFloat().coerceAtLeast(2f)
-            drawConstraintLine(line.points.map(::at), color, width)
-            if (line.rule.isThermometer && line.drawThermometerBulb) line.points.firstOrNull()?.let { bulb ->
-                drawCircle(color, radius = cell * .35f, center = at(bulb))
-            }
-        }
+        puzzle.lines.forEach { line -> if (!line.onCellGrid) drawPuzzleLine(line, cell, ::at) }
         puzzle.arrows.forEach { arrow ->
             val baseColor = arrow.color.toComposeColor() ?: Color.Gray
             val color = if (arrow in fadedOutsideArrows) baseColor.copy(alpha = baseColor.alpha * .25f) else baseColor

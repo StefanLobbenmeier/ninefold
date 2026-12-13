@@ -83,8 +83,12 @@ internal fun sudokuPadOmissions(root: JsonObject, fpuzzles: Boolean, puzzle: Puz
         when {
             key in listOf("thermometer", "palindrome") -> "lines"
             key in listOf("arrows", "arrow") -> if (fpuzzles) "lines cells wayPoints color thickness headLength" else "wayPoints color thickness headLength"
-            else -> if (fpuzzles) "lines wayPoints outlineC lineC color thickness" else "wayPoints lineC color thickness"
+            else -> if (fpuzzles) "lines wayPoints outlineC lineC color thickness" else "wayPoints lineC color thickness target"
         }) { obj, path ->
+        if (!fpuzzles && key in listOf("lines", "line") && meaningful(obj["target"] ?: JsonNull) &&
+            (obj["target"] as? JsonPrimitive)?.content !in setOf("arrows", SUDOKUPAD_CELL_GRID_TARGET)) {
+            report("$path.target", "Source line layer is not imported.")
+        }
         if (fpuzzles && key in listOf("arrows", "arrow") && obj["lines"] is JsonArray) {
             for (style in listOf("color", "thickness", "headLength")) if (meaningful(obj[style] ?: JsonNull))
                 report("$path.$style", "f-puzzles arrow styling is not imported.")

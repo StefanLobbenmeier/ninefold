@@ -10,6 +10,7 @@ import kotlin.math.abs
 import kotlin.math.pow
 
 internal const val SUDOKUPAD_DEFAULT_RULES = "No rules provided for this puzzle. Please check with the associated CTC video, or enquire with the source of the puzzle."
+internal const val SUDOKUPAD_CELL_GRID_TARGET = "cell-grids"
 
 private val sudokuPadClient by lazy { HttpClient() }
 internal val sudokuPadLink = Regex("^https?://(?:www\\.)?sudokupad\\.app/(?:api/puzzle/)?([^?#]+)", RegexOption.IGNORE_CASE)
@@ -483,7 +484,8 @@ private fun parseLines(root: JsonObject, fpuzzles: Boolean): List<PuzzleLine> {
                 // f-puzzles stores generic line colors in outlineC.
                 val color = (if (fpuzzles) line.string("outlineC") else null)
                     ?: line.string("lineC") ?: line.string("color") ?: "#A0A0A0"
-                PuzzleLine(it, color, line.double("thickness") ?: 6.0)
+                PuzzleLine(it, color, line.double("thickness") ?: 6.0,
+                    onCellGrid = !fpuzzles && line.string("target") == SUDOKUPAD_CELL_GRID_TARGET)
             }
         }
     }
