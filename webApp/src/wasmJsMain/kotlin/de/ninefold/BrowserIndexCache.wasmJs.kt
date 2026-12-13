@@ -2,11 +2,28 @@
 
 package de.ninefold
 
-@JsFun("() => localStorage.getItem('ninefold.sudoku-index.v1')")
-internal actual external fun readBrowserIndex(): String?
+import kotlin.js.JsBoolean
+import kotlin.js.JsString
+import kotlin.js.Promise
+import kotlin.js.toBoolean
+import kotlinx.coroutines.await
 
-@JsFun("(payload) => localStorage.setItem('ninefold.sudoku-index.v1', payload)")
-internal actual external fun writeBrowserIndex(payload: String)
+@JsFun("() => window.ninefoldIndexCache.read()")
+private external fun readCachedIndex(): Promise<JsString?>
+
+@JsFun("(payload) => window.ninefoldIndexCache.write(payload)")
+private external fun writeCachedIndex(payload: String): Promise<JsBoolean>
+
+internal actual suspend fun readBrowserIndex() = readCachedIndex().await()?.toString()
+internal actual suspend fun writeBrowserIndex(payload: String) {
+    check(writeCachedIndex(payload).await().toBoolean()) { "Could not verify the saved catalog." }
+}
+
+@JsFun("() => window.ninefoldIndexCache.readLegacy()")
+internal actual external fun readLegacyBrowserIndex(): String?
+
+@JsFun("() => window.ninefoldIndexCache.removeLegacy()")
+internal actual external fun removeLegacyBrowserIndex()
 
 @JsFun("() => window.location.href")
 internal actual external fun browserPageUrl(): String
