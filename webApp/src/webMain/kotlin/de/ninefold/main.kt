@@ -24,6 +24,7 @@ fun main() {
                 BrowserIndexCache, initialShareLink = pageUrl, shareBaseUrl = pageUrl,
                 appUpdateState = updateState, onApplyUpdate = ::applyAppUpdate,
                 onPlayingChange = ::setAppUpdatePaused,
+                resolveThumbnail = ::resolveBrowserThumbnail,
             )
         }
     }
@@ -31,6 +32,8 @@ fun main() {
 
 internal expect fun browserPageUrl(): String
 internal expect fun openBrowserExternalLink(uri: String)
+
+internal expect suspend fun resolveBrowserThumbnail(url: String, cacheOnly: Boolean): String?
 
 internal expect fun observeAppUpdate(onChange: (String) -> Unit): () -> Unit
 internal expect fun applyAppUpdate()
