@@ -27,6 +27,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import java.net.InetSocketAddress
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Rule
@@ -163,8 +164,9 @@ class AppStartupTest {
         val url = "https://sudokupad.app/synthetic-offline"
         val puzzle = SudokuFixtures.empty.copy(title = "Offline puzzle", sourceUrl = url)
         storage.write("ninefold.puzzle.$url.v1", Json.encodeToString(puzzle))
-        val cache = MemorySudokuIndexCache().also {
-            it.write("""{"schemaVersion":1,"generatedAt":"2026-10-12","sources":[],"entries":[
+        val cache = MemorySudokuIndexCache()
+        runBlocking {
+            cache.write("""{"schemaVersion":1,"generatedAt":"2026-10-12","sources":[],"entries":[
                 {"id":"offline","sourceId":"test","title":"Offline puzzle","publishedAt":"2026-10-12",
                 "puzzleUrl":"$url","metadata":{"thumbnailUrl":"https://example.com/synthetic.jpg"}}
             ]}""")
@@ -252,7 +254,7 @@ class AppStartupTest {
                 compose.onNodeWithText("Source video").performClick()
                 assertEquals(listOf("https://sudokupad.app/startup", "https://www.youtube.com/watch?v=startup"), openedUrls)
                 compose.onNodeWithText("Find your next challenge").assertIsDisplayed()
-                assertEquals("Startup puzzle", repository.cached()?.entries?.single()?.title)
+                assertEquals("Startup puzzle", runBlocking { repository.cached() }?.entries?.single()?.title)
 
                 // Opening Import also composes the FileKit picker integration.
                 compose.onNodeWithText("Import").performClick()

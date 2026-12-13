@@ -51,9 +51,9 @@ internal fun SudokuCatalog(repository: SudokuIndexRepository, games: GameReposit
             .sortedBy { games.recentGames.indexOf(it.puzzle.storageId()).takeIf { index -> index >= 0 } ?: Int.MAX_VALUE }
     }
     val solved = remember(games.games) { games.solvedGames() }
-    var index by remember(repository) { mutableStateOf(repository.cached()) }
-    var refreshing by remember { mutableStateOf(index == null) }
-    var cached by remember { mutableStateOf(index != null) }
+    var index by remember(repository) { mutableStateOf<SudokuIndex?>(null) }
+    var refreshing by remember(repository) { mutableStateOf(true) }
+    var cached by remember(repository) { mutableStateOf(false) }
     var refreshRequest by remember { mutableStateOf(0) }
     var indexError by remember { mutableStateOf<String?>(null) }
     var opening by remember { mutableStateOf<String?>(null) }
@@ -110,10 +110,16 @@ internal fun SudokuCatalog(repository: SudokuIndexRepository, games: GameReposit
     // A saved catalog is immediately usable offline. Network work is explicit
     // on subsequent visits; only the first catalog load needs a connection.
     LaunchedEffect(repository, refreshRequest) {
-        if (index != null && refreshRequest == 0) return@LaunchedEffect
         refreshing = true
         indexError = null
         try {
+            if (refreshRequest == 0) {
+                repository.cached()?.let {
+                    cached = true
+                    index = it
+                    return@LaunchedEffect
+                }
+            }
             index = repository.refresh()
             cached = repository.usedOfflineIndex
             if (cached) indexError = "Could not refresh. Showing the saved sudoku index."
@@ -126,7 +132,7 @@ internal fun SudokuCatalog(repository: SudokuIndexRepository, games: GameReposit
     }
 
     LaunchedEffect(index, refreshRequest, cached, completedUrls) {
-        games.prepare(index?.entries.orEmpty(), downloadScope, downloadMissing = !cached)
+        index?.let { games.prepare(it.entries, downloadScope, downloadMissing = !cached) }
     }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {

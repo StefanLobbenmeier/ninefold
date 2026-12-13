@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 const template = readFileSync(new URL('../webApp/src/webMain/resources/sw.js', import.meta.url), 'utf8');
+const registrationSource = readFileSync(new URL('../webApp/src/webMain/resources/offline.js', import.meta.url), 'utf8');
 const generator = fileURLToPath(new URL('./prepare-offline-release.py', import.meta.url));
 const scope = 'https://example.test/ninefold/';
 
@@ -40,6 +41,9 @@ function storage() {
     const entries = new Map();
     return {
         entries,
+        async match(request, { cacheName } = {}) {
+            return entries.get(cacheName)?.get(typeof request === 'string' ? request : request.url)?.clone();
+        },
         async open(name) {
             if (!entries.has(name)) entries.set(name, new Map());
             const cache = entries.get(name);
@@ -207,13 +211,28 @@ test('catalog falls back offline and legacy remote puzzle responses are pruned',
     const legacy = 'https://sudokupad.svencodes.com/ctclegacy/test';
     const index = 'https://stefanlobbenmeier.github.io/sudoku-index/index.json';
     const puzzle = 'https://stefanlobbenmeier.github.io/sudoku-index/puzzles/dGVzdA.json';
-    const catalog = { schemaVersion: 1, entries: [], sources: [] };
+    const catalog = { schemaVersion: 1, generatedAt: '2026-10-12', entries: [], sources: [] };
     await data.put(legacy, new Response('old puzzle'));
     const online = worker(old, caches, () => Response.json(catalog));
     await online.dispatch('activate');
     assert.equal(await data.match(legacy), undefined);
     const request = { method: 'GET', mode: 'cors', url: index };
     assert.deepEqual(await (await online.dispatch('fetch', request)).json(), catalog);
+    assert.equal(await data.match(index), undefined);
+    const localStorage = new Map([['ninefold.sudoku-index.v1', JSON.stringify(catalog)], ['ninefold.settings.v1', '{}']]);
+    const window = {};
+    vm.runInNewContext(registrationSource, {
+        window, navigator: {}, caches, Response,
+        localStorage: { getItem: key => localStorage.get(key) ?? null, removeItem: key => localStorage.delete(key) },
+    });
+    const indexCache = window.ninefoldIndexCache;
+    assert.equal(await indexCache.read(), null);
+    const payload = indexCache.readLegacy();
+    assert.equal(await indexCache.write(payload), true);
+    assert.equal(await indexCache.read(), payload);
+    indexCache.removeLegacy();
+    assert.equal(indexCache.readLegacy(), null);
+    assert.equal(localStorage.get('ninefold.settings.v1'), '{}');
     const offline = worker(old, caches, () => { throw new Error('Offline'); });
     const saved = await offline.dispatch('fetch', request);
     assert.deepEqual(await saved.json(), catalog);
@@ -235,7 +254,6 @@ test('a running app can withhold automatic activation until explicit acceptance'
     assert.equal(updater.activations, 1);
 });
 
-const registrationSource = readFileSync(new URL('../webApp/src/webMain/resources/offline.js', import.meta.url), 'utf8');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 async function browserUpdates({ waiting = null, controlled = true, supported = true, home = true } = {}) {

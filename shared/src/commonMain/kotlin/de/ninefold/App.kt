@@ -125,8 +125,8 @@ fun App(
     onPlayingChange: (Boolean) -> Unit = {},
 ) {
     val localIndexCache = remember(storage, indexCache) { indexCache ?: object : SudokuIndexCache {
-        override fun read() = storage.read("ninefold.sudoku-index.v1")
-        override fun write(payload: String) = storage.write("ninefold.sudoku-index.v1", payload)
+        override suspend fun read() = storage.read("ninefold.sudoku-index.v1")
+        override suspend fun write(payload: String) = storage.write("ninefold.sudoku-index.v1", payload)
     } }
     val games = remember(storage) { GameRepository(storage) }
     val catalogDownloadScope = rememberCoroutineScope()

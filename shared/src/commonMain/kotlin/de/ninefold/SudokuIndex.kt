@@ -4,6 +4,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
 import kotlin.io.encoding.Base64
@@ -11,14 +12,16 @@ import kotlin.io.encoding.Base64
 const val SUDOKU_INDEX_URL = "https://stefanlobbenmeier.github.io/sudoku-index/index.json"
 
 interface SudokuIndexCache {
-    fun read(): String?
-    fun write(payload: String)
+    suspend fun read(): String?
+    suspend fun write(payload: String)
+    fun readLegacy(): String? = null
+    fun removeLegacy() {}
 }
 
 class MemorySudokuIndexCache : SudokuIndexCache {
     private var payload: String? = null
-    override fun read() = payload
-    override fun write(payload: String) { this.payload = payload }
+    override suspend fun read() = payload
+    override suspend fun write(payload: String) { this.payload = payload }
 }
 
 data class SudokuIndexEntry(val id: String, val title: String, val source: String, val publishedAt: String, val puzzleUrl: String, val videoUrl: String? = null, val thumbnailUrl: String? = null, val durationSeconds: Int? = null, val sourceId: String = "",
@@ -77,7 +80,38 @@ class SudokuIndexRepository(
     var usedOfflineIndex = false
         private set
 
-    fun cached(): SudokuIndex? = runCatching { cache.read()?.let(::parseSudokuIndex) }.getOrNull()
+    suspend fun cached(): SudokuIndex? {
+        val saved = tryCache { cache.read()?.let(::parseSudokuIndex) }
+        val legacyPayload = tryCache { cache.readLegacy() }
+        if (legacyPayload == null) return saved
+
+        val legacy = tryCache { parseSudokuIndex(legacyPayload) }
+        if (saved != null && (legacy == null || saved.generatedAt >= legacy.generatedAt)) {
+            tryCache { cache.removeLegacy() }
+            return saved
+        }
+        if (legacy != null) {
+            save(legacyPayload)
+            return legacy
+        }
+        return null
+    }
+
+    private suspend fun save(payload: String) {
+        tryCache {
+            cache.write(payload)
+            cache.removeLegacy()
+        }
+    }
+
+    private suspend fun <T> tryCache(operation: suspend () -> T): T? = try {
+        operation()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        // A missing, invalid or unavailable cache must not prevent use of the catalog.
+        null
+    }
 
     suspend fun refresh(): SudokuIndex {
         val payload = withTimeout(15_000) {
@@ -90,8 +124,7 @@ class SudokuIndexRepository(
             }
         }
         val index = parseSudokuIndex(payload)
-        // Storage can be disabled or full; a successful download should still be usable.
-        runCatching { cache.write(payload) }
+        if (!usedOfflineIndex) save(payload)
         return index
     }
 }

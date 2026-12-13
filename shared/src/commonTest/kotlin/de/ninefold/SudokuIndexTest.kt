@@ -85,12 +85,49 @@ class SudokuIndexTest {
         val corrupt = MemorySudokuIndexCache().also { it.write("broken") }
         assertNull(SudokuIndexRepository(corrupt).cached())
         val disabled = object : SudokuIndexCache {
-            override fun read(): String? = error("Storage disabled")
-            override fun write(payload: String) = error("Storage disabled")
+            override suspend fun read(): String? = error("Storage disabled")
+            override suspend fun write(payload: String) = error("Storage disabled")
         }
         val repository = SudokuIndexRepository(disabled) { payload() }
         assertNull(repository.cached())
         assertEquals(2, repository.refresh().entries.size)
+    }
+
+    @Test fun legacyIndexSurvivesFailedMigrationAndIsRemovedAfterRetry() = runTest {
+        var saved: String? = "Corrupt cache"
+        var legacy: String? = payload("Saved puzzle")
+        var writable = false
+        val cache = object : SudokuIndexCache {
+            override suspend fun read() = saved
+            override suspend fun write(payload: String) {
+                check(writable)
+                saved = payload
+            }
+            override fun readLegacy() = legacy
+            override fun removeLegacy() { legacy = null }
+        }
+        val repository = SudokuIndexRepository(cache)
+        assertEquals("Saved puzzle", repository.cached()?.entries?.first()?.title)
+        assertNotNull(legacy)
+        assertEquals("Corrupt cache", saved)
+
+        writable = true
+        assertEquals("Saved puzzle", repository.cached()?.entries?.first()?.title)
+        assertNull(legacy)
+        assertEquals("Saved puzzle", SudokuIndexRepository(cache).cached()?.entries?.first()?.title)
+    }
+
+    @Test fun newerCachedIndexSupersedesLegacyIndex() = runTest {
+        val current = payload("Current puzzle").replace("2026-10-12T00:00:00Z", "2026-10-13T00:00:00Z")
+        var legacy: String? = payload("Legacy puzzle")
+        val cache = object : SudokuIndexCache {
+            override suspend fun read() = current
+            override suspend fun write(payload: String) = error("Current cache should be reused")
+            override fun readLegacy() = legacy
+            override fun removeLegacy() { legacy = null }
+        }
+        assertEquals("Current puzzle", SudokuIndexRepository(cache).cached()?.entries?.first()?.title)
+        assertNull(legacy)
     }
 
     @Test fun cancellationDoesNotOverwriteCache() = runTest {

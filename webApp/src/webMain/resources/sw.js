@@ -106,18 +106,17 @@ self.addEventListener('fetch', event => {
     }
     if (url.href === INDEX_URL) {
         event.respondWith((async () => {
-            const cache = await caches.open(DATA_CACHE);
             try {
                 const response = await fetch(event.request, { signal: AbortSignal.timeout(8000) });
                 if (response.ok) {
                     const index = await response.clone().json().catch(() => null);
                     if (index?.schemaVersion === 1 && Array.isArray(index.entries) && Array.isArray(index.sources)) {
-                        try { await cache.put(INDEX_URL, response.clone()); } catch { /* Cache may be full. */ }
+                        // The app validates and stores the catalog after parsing all entries.
                         return response;
                     }
                 }
             } catch { /* Fall back to the last downloaded index. */ }
-            const saved = await cache.match(INDEX_URL);
+            const saved = await caches.match(INDEX_URL, { cacheName: DATA_CACHE }).catch(() => undefined);
             if (!saved) return new Response('Puzzle index unavailable', { status: 503 });
             return new Response(saved.body, {
                 headers: { 'Content-Type': 'application/json', 'X-Ninefold-Saved-Index': 'true' },
