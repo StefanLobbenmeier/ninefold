@@ -740,8 +740,8 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
     BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(1f)) {
         val boardWidth = maxWidth
         val cellSize = maxWidth / (puzzle.size + padCells * 2)
-        val digitSize = (cellSize.value * .6f).sp
         val density = LocalDensity.current
+        val digitSize = with(density) { (cellSize * .75f).toSp() }
         val inset = with(density) {
             (maxWidth * (padCells / (puzzle.size + padCells * 2)) + 2.dp).roundToPx().toDp()
         }
@@ -876,7 +876,7 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
                 else { onSelect(position); onTap() }
             } else Modifier), contentAlignment = Alignment.Center) {
                 when {
-                    cell.value != null -> Text(cell.value.symbolText(), modifier = Modifier.background(textBackdrop), fontSize = digitSize, fontWeight = if (cell.given) FontWeight.Black else FontWeight.Medium, color = if (position.index(puzzle.size) in conflicts) ErrorRed else if (cell.given) Ink else Moss)
+                    cell.value != null -> Text(cell.value.symbolText(), modifier = Modifier.background(textBackdrop), fontSize = digitSize, lineHeight = digitSize, maxLines = 1, fontWeight = if (cell.given) FontWeight.Black else FontWeight.Medium, color = if (position.index(puzzle.size) in conflicts) ErrorRed else if (cell.given) Ink else Moss)
                     else -> {
                         if (cell.cornerNotes.isNotEmpty()) CornerNotes(cell.cornerNotes, invalidPencilMarks[position.index(puzzle.size)].orEmpty(), cellSize, textBackdrop)
                         if (cell.centreNotes.isNotEmpty()) CentreNotes(cell.centreNotes, invalidPencilMarks[position.index(puzzle.size)].orEmpty(), textBackdrop)
@@ -1180,22 +1180,34 @@ private fun BoxScope.CageOverlay(puzzle: Puzzle, boxGap: Dp, litCells: Set<CellP
     })
 }
 
+// SudokuPad positions marks relative to the centre of a 64-unit cell.
+private val cornerMarkOffsets = listOf(
+    -15 to -15, 15 to -15, -15 to 15, 15 to 15,
+    0 to -15, 0 to 15, -15 to 0, 15 to 0, -5 to 0, 5 to 0,
+)
+
 @Composable
 private fun CornerNotes(notes: Set<Int>, invalid: Set<Int>, cellSize: Dp, backdrop: Color = Color.Transparent) {
-    val sortedNotes = notes.sorted()
-    val corners = listOf(Alignment.TopStart, Alignment.TopEnd, Alignment.BottomStart, Alignment.BottomEnd)
-    // Stay inside the cage outlines while leaving room for the centre marks.
-    Box(Modifier.fillMaxSize().padding(horizontal = cellSize * .15f, vertical = cellSize * .1f)) {
-        corners.forEachIndexed { corner, alignment ->
-            // Fill the corners first, then pack additional marks beside them.
-            val cornerNotes = sortedNotes.filterIndexed { index, _ -> index % corners.size == corner }
-            if (cornerNotes.isNotEmpty()) {
-                Text(buildAnnotatedString {
-                    cornerNotes.forEach { number ->
-                        withStyle(SpanStyle(color = if (number in invalid) ErrorRed else Moss)) { append(number.symbolText()) }
-                    }
-                }, modifier = Modifier.align(alignment).background(backdrop), fontSize = (cellSize.value * .25f).sp, lineHeight = (cellSize.value * .25f).sp, maxLines = 1)
+    // Letter input can exceed the ten standard slots. Keep every mark visible.
+    val columns = if (notes.size > cornerMarkOffsets.size) kotlin.math.ceil(kotlin.math.sqrt(notes.size.toDouble())).toInt() else 0
+    val fraction = if (columns == 0) .275f else .8f / columns
+    val noteSize = with(LocalDensity.current) { (cellSize * fraction).toSp() }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        notes.sorted().forEachIndexed { index, number ->
+            val offset = if (columns == 0) {
+                val (x, y) = cornerMarkOffsets[index]
+                Modifier.absoluteOffset(cellSize * x / 64, cellSize * y / 64)
+            } else {
+                val step = cellSize * fraction
+                val middle = (columns - 1) / 2f
+                Modifier.absoluteOffset(step * (index % columns - middle), step * (index / columns - middle))
             }
+            Text(
+                number.symbolText(),
+                modifier = offset.background(backdrop),
+                color = if (number in invalid) ErrorRed else Moss,
+                fontSize = noteSize, letterSpacing = 0.sp, lineHeight = noteSize, maxLines = 1,
+            )
         }
     }
 }
@@ -1203,12 +1215,20 @@ private fun CornerNotes(notes: Set<Int>, invalid: Set<Int>, cellSize: Dp, backdr
 @Composable
 private fun CentreNotes(notes: Set<Int>, invalid: Set<Int>, backdrop: Color = Color.Transparent) {
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val noteSize = minOf(maxWidth.value * .275f, maxWidth.value / notes.size.coerceAtLeast(1)).sp
+        val fraction = when (notes.size) {
+            in 1..5 -> .30f
+            6 -> .2425f
+            7 -> .225f
+            8 -> .20f
+            9 -> .175f
+            else -> 1.5f / notes.size
+        }
+        val noteSize = with(LocalDensity.current) { (maxWidth * fraction).toSp() }
         Text(buildAnnotatedString {
             notes.sorted().forEach { number ->
                 withStyle(SpanStyle(color = if (number in invalid) ErrorRed else Moss)) { append(number.symbolText()) }
             }
-        }, modifier = Modifier.background(backdrop), fontSize = noteSize, lineHeight = noteSize, maxLines = 1, textAlign = TextAlign.Center)
+        }, modifier = Modifier.background(backdrop), fontSize = noteSize, letterSpacing = 0.sp, lineHeight = noteSize, maxLines = 1, textAlign = TextAlign.Center)
     }
 }
 
