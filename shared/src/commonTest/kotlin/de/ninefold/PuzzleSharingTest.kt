@@ -9,11 +9,55 @@ import kotlinx.serialization.json.Json
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PuzzleSharingTest {
+    @Test
+    fun browsePuzzleSharesAShortReferenceWithItsCatalogVideo() = runTest {
+        val source = "https://sudokupad.app/example"
+        val original = "$source?setting=example"
+        val video = "https://example.com/watch?v=example&list=test"
+        val entry = SudokuIndexEntry("example", "Example", "Test", "2026-10-12", source,
+            videoUrl = video, originalPuzzleUrl = original)
+        val archived = SudokuFixtures.classic.copy(sourceUrl = source, shareBySource = true)
+        val storage = MemoryAppStorage()
+        val repository = GameRepository(storage)
+        val downloaded = repository.fetchPuzzle(entry) { archived }
+        val reimported = repository.reimportPuzzle(source) { archived }
+        val cached = requireNotNull(GameRepository(storage).cachedPuzzle(entry))
+        assertEquals(downloaded, reimported)
+        assertEquals(downloaded, cached)
+
+        val link = puzzleShareLink(cached)
+        assertTrue(link.startsWith(DEFAULT_SHARE_BASE_URL + "#puzzle=sudokupad.v2."))
+        assertTrue(link.length < 250)
+        assertEquals(cached, importPuzzleLink(link) { url ->
+            assertEquals(original, url)
+            archived.copy(originalSourceUrl = original)
+        })
+    }
+
+    @Test
+    fun verifiesOlderSavesBeforeSharingBySource() = runTest {
+        val source = "https://sudokupad.app/example"
+        val archived = SudokuFixtures.classic.copy(sourceUrl = source, shareBySource = true)
+        val legacy = archived.copy(shareBySource = null, videoUrl = "https://example.com/video")
+        val storage = MemoryAppStorage()
+        GameRepository(storage).saveGame(SavedGame(legacy, legacy.startingCells(), started = true))
+        val saved = requireNotNull(GameRepository(storage).game(legacy)).puzzle
+        val fetch: suspend (String) -> Puzzle = { url -> assertEquals(source, url); archived }
+        val verified = saved.verifyShareSource(fetch)
+        assertEquals(saved.copy(shareBySource = true), verified)
+        assertEquals(verified, importPuzzleLink(puzzleShareLink(verified), fetch))
+
+        val edited = saved.copy(givens = ".".repeat(saved.cellCount))
+        assertEquals(edited, puzzleFromShareLink(puzzleShareLink(edited.verifyShareSource(fetch))))
+        assertEquals(saved, puzzleFromShareLink(puzzleShareLink(saved.verifyShareSource { error("Offline") })))
+    }
+
     @Test
     fun unchangedSudokuPadImportSharesItsOriginalUrlAfterSaving() = runTest {
         val source = "https://www.sudokupad.app/api/puzzle/example?setting=a%26b#original"
@@ -50,6 +94,7 @@ class PuzzleSharingTest {
             imported.withReviewedImport(imported.givens, listOf(line.copy(rule = LineRule.Renban))),
         )
         edits.forEach { edited ->
+            assertFalse(edited.needsShareSourceVerification())
             assertEquals(edited, puzzleFromShareLink(puzzleShareLink(edited)))
         }
     }
