@@ -94,7 +94,9 @@ self.addEventListener('fetch', event => {
     if (navigation || assetUrls.has(url.href)) {
         event.respondWith((async () => {
             const cache = await caches.open(APP_CACHE);
-            const saved = await cache.match(navigation ? new URL('index.html', scope).href : url.href);
+            const sharePage = navigation && /^(?:share|share\/|share\/index\.html)$/.test(url.pathname.slice(scope.pathname.length));
+            const page = sharePage ? 'share/index.html' : 'index.html';
+            const saved = await cache.match(navigation ? new URL(page, scope).href : url.href);
             // Never combine this release's HTML with files from another release.
             return saved || new Response(navigation ? recoveryPage : 'The offline app is unavailable. Please reconnect and reopen the app.', {
                 status: 503, headers: { 'Content-Type': navigation ? 'text/html; charset=utf-8' : 'text/plain' },

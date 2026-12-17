@@ -165,7 +165,8 @@ class AppStartupTest {
         val puzzle = SudokuFixtures.classic.copy(title = "SudokuPad original", sourceUrl = source, shareBySource = true)
         val requestedUrls = mutableListOf<String>()
         compose.setContent {
-            App(storage = storage, indexRepository = emptyIndex(), initialShareLink = puzzleShareLink(puzzle),
+            App(storage = storage, indexRepository = emptyIndex(),
+                initialShareLink = DEFAULT_SHARE_BASE_URL + "?sp=example",
                 fetchSharedSudokuPad = { url -> requestedUrls += url; puzzle })
         }
         compose.onNodeWithText("Okay, start puzzle").performClick()

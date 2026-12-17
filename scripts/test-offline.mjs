@@ -18,6 +18,7 @@ function release(version = 'old') {
     const directory = mkdtempSync(`${tmpdir()}/ninefold-offline-`);
     const files = {
         'index.html': `HTML ${version}`, 'styles.css': 'styles', 'offline.js': 'registration',
+        'share/index.html': readFileSync(new URL('../webApp/src/webMain/resources/share/index.html', import.meta.url), 'utf8'),
         'webApp.js': `loader ${version}`, 'chunks/runtime.mjs': `runtime ${version}`,
         'chunks/app.wasm': `wasm ${version}`, 'fonts/fallback.ttf': 'font',
     };
@@ -107,6 +108,23 @@ test('startup and every runtime asset use cache without waiting for the network'
     }
     const page = await offline.dispatch('fetch', { method: 'GET', mode: 'navigate', url: scope + '?puzzle=123' });
     assert.equal(await page.text(), old.files['index.html']);
+    assert.equal(offline.requests.length, 0);
+});
+
+test('share page forwards the puzzle and video to the app within its deployment directory', async () => {
+    const previewScope = scope + 'pr-preview/pr-42/';
+    const caches = storage();
+    await worker(old, caches, networkFor(old, previewScope), previewScope).dispatch('install');
+    const offline = worker(old, caches, () => { throw new Error('No internet'); }, previewScope);
+    for (const path of ['share', 'share/', 'share/index.html']) {
+        const query = '?sp=example&yt=abcdefghijk';
+        const href = previewScope + path + query;
+        const response = await offline.dispatch('fetch', { method: 'GET', mode: 'navigate', url: href });
+        const script = (await response.text()).match(/<script>([\s\S]*?)<\/script>/)[1];
+        let destination;
+        vm.runInNewContext(script, { URL, location: { href, replace: value => { destination = value; } } });
+        assert.equal(destination, previewScope + query);
+    }
     assert.equal(offline.requests.length, 0);
 });
 
