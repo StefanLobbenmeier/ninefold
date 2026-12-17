@@ -9,11 +9,53 @@ import kotlinx.serialization.json.Json
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PuzzleSharingTest {
+    @Test
+    fun browsePuzzleSharesAShortReferenceWithItsCatalogVideo() = runTest {
+        val source = "https://sudokupad.app/example"
+        val video = "https://www.youtube.com/watch?v=abcdefghijk"
+        val entry = SudokuIndexEntry("example", "Example", "Test", "2026-10-12", source,
+            videoUrl = video)
+        val archived = SudokuFixtures.classic.copy(sourceUrl = source, shareBySource = true)
+        val storage = MemoryAppStorage()
+        val repository = GameRepository(storage)
+        val downloaded = repository.fetchPuzzle(entry) { archived }
+        val reimported = repository.reimportPuzzle(source) { archived }
+        val cached = requireNotNull(GameRepository(storage).cachedPuzzle(entry))
+        assertEquals(downloaded, reimported)
+        assertEquals(downloaded, cached)
+
+        val link = puzzleShareLink(cached)
+        assertEquals(DEFAULT_SHARE_BASE_URL + "share/?sp=example&yt=abcdefghijk", link)
+        assertEquals(cached, importPuzzleLink(link) { url ->
+            assertEquals(source, url)
+            archived
+        })
+    }
+
+    @Test
+    fun verifiesOlderSavesBeforeSharingBySource() = runTest {
+        val source = "https://sudokupad.app/example"
+        val archived = SudokuFixtures.classic.copy(sourceUrl = source, shareBySource = true)
+        val legacy = archived.copy(shareBySource = null, videoUrl = "https://example.com/video")
+        val storage = MemoryAppStorage()
+        GameRepository(storage).saveGame(SavedGame(legacy, legacy.startingCells(), started = true))
+        val saved = requireNotNull(GameRepository(storage).game(legacy)).puzzle
+        val fetch: suspend (String) -> Puzzle = { url -> assertEquals(source, url); archived }
+        val verified = saved.verifyShareSource(fetch)
+        assertEquals(saved.copy(shareBySource = true), verified)
+        assertEquals(verified, importPuzzleLink(puzzleShareLink(verified), fetch))
+
+        val edited = saved.copy(givens = ".".repeat(saved.cellCount))
+        assertEquals(edited, puzzleFromShareLink(puzzleShareLink(edited.verifyShareSource(fetch))))
+        assertEquals(saved, puzzleFromShareLink(puzzleShareLink(saved.verifyShareSource { error("Offline") })))
+    }
+
     @Test
     fun unchangedSudokuPadImportSharesItsOriginalUrlAfterSaving() = runTest {
         val source = "https://www.sudokupad.app/api/puzzle/example?setting=a%26b#original"
@@ -27,9 +69,8 @@ class PuzzleSharingTest {
             val storage = MemoryAppStorage()
             GameRepository(storage).saveGame(SavedGame(reviewed, reviewed.startingCells(), started = true))
             val saved = requireNotNull(GameRepository(storage).game(reviewed)).puzzle
-            val link = puzzleShareLink(saved, "https://example.com/ninefold/?old=1#old")
-            assertTrue(link.startsWith("https://example.com/ninefold/#puzzle=sudokupad.v1."))
-            assertEquals(source, Base64.UrlSafe.decode(link.substringAfter("v1.")).decodeToString())
+            val link = puzzleShareLink(saved, "https://example.com/ninefold/index.html?old=1#old")
+            assertTrue(link.startsWith("https://example.com/ninefold/share/?sp="))
             assertNull(puzzleFromShareLink(link))
             assertEquals(imported, importPuzzleLink("  $link  ") { url ->
                 assertEquals(source, url)
@@ -37,6 +78,22 @@ class PuzzleSharingTest {
             })
         } finally {
             client.close()
+        }
+    }
+
+    @Test
+    fun stillImportsBothOlderSudokuPadShareFormats() = runTest {
+        val source = "https://sudokupad.app/example"
+        val video = "https://example.com/video"
+        val puzzle = SudokuFixtures.classic.copy(sourceUrl = source)
+        val links = listOf("v1." to source, "v2." to """{"source":"$source","video":"$video"}""")
+        for ((version, payload) in links) {
+            val link = DEFAULT_SHARE_BASE_URL + "#puzzle=sudokupad." + version +
+                Base64.UrlSafe.encode(payload.encodeToByteArray())
+            assertEquals(puzzle.copy(videoUrl = video.takeIf { version == "v2." }), importPuzzleLink(link) {
+                assertEquals(source, it)
+                puzzle
+            })
         }
     }
 
@@ -50,6 +107,7 @@ class PuzzleSharingTest {
             imported.withReviewedImport(imported.givens, listOf(line.copy(rule = LineRule.Renban))),
         )
         edits.forEach { edited ->
+            assertFalse(edited.needsShareSourceVerification())
             assertEquals(edited, puzzleFromShareLink(puzzleShareLink(edited)))
         }
     }
@@ -60,6 +118,11 @@ class PuzzleSharingTest {
         val foreignUrl = Base64.UrlSafe.encode("https://example.com/puzzle".encodeToByteArray())
         listOf("", "???", foreignUrl).forEach { payload ->
             assertFailsWith<IllegalArgumentException> { importPuzzleLink(prefix + payload) { error("Unexpected fetch") } }
+        }
+        listOf("sp=", "sp=example&sp=other", "sp=https%3A%2F%2Fexample.com%2Fx", "sp=example&yt=bad").forEach { query ->
+            assertFailsWith<IllegalArgumentException> {
+                importPuzzleLink(DEFAULT_SHARE_BASE_URL + "share/?$query") { error("Unexpected fetch") }
+            }
         }
     }
 

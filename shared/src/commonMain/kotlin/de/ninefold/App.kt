@@ -168,7 +168,9 @@ fun App(
                     SudokuCatalog(repository, games, catalogDownloadScope, appUpdateState, onApplyUpdate, browseTab,
                         onTab = { browseTab = it }, resolveThumbnail = resolveThumbnail, onOpen = { activePuzzle = it })
                 }
-                else key(current) { SudokuApp(current, games, shareBaseUrl) { activePuzzle = null } }
+                else key(current) {
+                    SudokuApp(current, games, shareBaseUrl, onBrowse = { activePuzzle = null }, fetchSharedSudokuPad = fetchSharedSudokuPad)
+                }
             }
             shareError?.let { message -> AlertDialog(
                 onDismissRequest = { shareError = null },
@@ -188,7 +190,13 @@ fun App(
 }
 
 @Composable
-internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl: String, onBrowse: () -> Unit) {
+internal fun SudokuApp(
+    puzzle: Puzzle,
+    repository: GameRepository,
+    shareBaseUrl: String,
+    onBrowse: () -> Unit,
+    fetchSharedSudokuPad: suspend (String) -> Puzzle = ::importSudokuPadPuzzle,
+) {
     val saved = remember(puzzle) { repository.game(puzzle) }
     var cells by remember(puzzle) { mutableStateOf(saved?.cells ?: puzzle.startingCells()) }
     val visibleCells = remember(puzzle, cells) { puzzle.visibleCells(cells) }
@@ -478,7 +486,8 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
                 if (!down.isConsumed && !inInput && colourSettings == null) clearSelection()
             }
         }) {
-            TopBar(puzzle, shareBaseUrl, desktop = !compact, elapsed = elapsed, canPause = started && !completed, onPause = { paused = true; showRules = true }) { clearSelection(); onBrowse() }
+            TopBar(puzzle, shareBaseUrl, fetchSharedSudokuPad, desktop = !compact, elapsed = elapsed,
+                canPause = started && !completed, onPause = { paused = true; showRules = true }) { clearSelection(); onBrowse() }
             if (compact) {
                 PortraitPlayerLayout(
                     modifier = Modifier.fillMaxSize(),
@@ -557,11 +566,28 @@ internal fun SudokuApp(puzzle: Puzzle, repository: GameRepository, shareBaseUrl:
 
 
 @Composable
-private fun TopBar(puzzle: Puzzle, shareBaseUrl: String, desktop: Boolean, elapsed: Long, canPause: Boolean, onPause: () -> Unit, onBrowse: () -> Unit) {
+private fun TopBar(
+    puzzle: Puzzle,
+    shareBaseUrl: String,
+    fetchSharedSudokuPad: suspend (String) -> Puzzle,
+    desktop: Boolean,
+    elapsed: Long,
+    canPause: Boolean,
+    onPause: () -> Unit,
+    onBrowse: () -> Unit,
+) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    val link = remember(puzzle, shareBaseUrl) { runCatching { puzzleShareLink(puzzle, shareBaseUrl) } }
+    var pendingVerification by remember(puzzle) { mutableStateOf(puzzle.needsShareSourceVerification()) }
+    var shareablePuzzle by remember(puzzle) { mutableStateOf(puzzle) }
+    LaunchedEffect(puzzle) {
+        if (pendingVerification) {
+            shareablePuzzle = puzzle.verifyShareSource(fetchSharedSudokuPad)
+            pendingVerification = false
+        }
+    }
+    val link = remember(shareablePuzzle, shareBaseUrl) { runCatching { puzzleShareLink(shareablePuzzle, shareBaseUrl) } }
     val copyLink: (String) -> Unit = { url ->
         scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             val message = try {
@@ -594,7 +620,7 @@ private fun TopBar(puzzle: Puzzle, shareBaseUrl: String, desktop: Boolean, elaps
                 onSuccess = { url -> sharePuzzle(url, puzzle.title) { copyLink(url) } },
                 onFailure = { error -> scope.launch { snackbar.showSnackbar(error.message ?: "Could not share puzzle") } },
             )
-        }, Modifier.semantics { contentDescription = "Share puzzle" }) { AppIcon(Glyph.Share) }
+        }, Modifier.semantics { contentDescription = "Share puzzle" }, enabled = !pendingVerification) { AppIcon(Glyph.Share) }
     }
 }
 

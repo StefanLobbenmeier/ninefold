@@ -20,7 +20,7 @@ def prepare_release(directory: Path):
         and not path.name.startswith('.') and path.suffix != '.map'
     ]
     paths = {asset['path'] for asset in assets}
-    if not {'index.html', 'styles.css', 'offline.js', 'webApp.js'} <= paths:
+    if not {'index.html', 'share/index.html', 'styles.css', 'offline.js', 'webApp.js'} <= paths:
         raise ValueError('App shell is incomplete')
     payload = json.dumps(assets, separators=(',', ':'))
     # Worker logic changes must produce a new cache even if assets are unchanged.

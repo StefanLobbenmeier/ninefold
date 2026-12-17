@@ -114,8 +114,8 @@ data class Puzzle(
     val importOmissions: List<ImportOmission> = emptyList(),
     val boardImage: PuzzleBoardImage? = null,
     val originalSourceUrl: String? = null,
-    /** True when a fresh import from the source can reproduce this puzzle. */
-    val shareBySource: Boolean = false,
+    /** Null when the save has no record of whether the source can reproduce this puzzle. */
+    val shareBySource: Boolean? = null,
 ) {
     init { require(size in 1..9) { "Grid size must be between 1 and 9." } }
     val cellCount: Int get() = size * size
