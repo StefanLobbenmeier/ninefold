@@ -44,7 +44,7 @@ internal suspend fun importSudokuPadPuzzle(
     }
     val canonicalUrl = "https://sudokupad.app/$id"
     val originalUrl = input.trim().takeIf { it != canonicalUrl && sudokuPadLink.containsMatchIn(it) }
-    return parseSudokuPadPayload(response.body(), canonicalUrl).copy(originalSourceUrl = originalUrl)
+    return parseSudokuPadPayload(response.body(), canonicalUrl).copy(originalSourceUrl = originalUrl, shareBySource = true)
 }
 
 internal fun parseSudokuPadPayload(payload: String, sourceUrl: String? = null): Puzzle {

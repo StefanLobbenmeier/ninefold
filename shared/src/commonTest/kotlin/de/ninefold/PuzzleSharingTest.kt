@@ -1,5 +1,8 @@
 package de.ninefold
 
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
 import kotlin.io.encoding.Base64
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -11,6 +14,55 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PuzzleSharingTest {
+    @Test
+    fun unchangedSudokuPadImportSharesItsOriginalUrlAfterSaving() = runTest {
+        val source = "https://www.sudokupad.app/api/puzzle/example?setting=a%26b#original"
+        val client = HttpClient(MockEngine { request ->
+            assertTrue(request.url.toString().endsWith("/" + catalogPuzzlePath("example")))
+            respond(SudokuFixtures.sudokuPadPayload())
+        })
+        try {
+            val imported = importSudokuPadPuzzle(source, client)
+            val reviewed = imported.withReviewedImport(imported.givens, imported.lines)
+            val storage = MemoryAppStorage()
+            GameRepository(storage).saveGame(SavedGame(reviewed, reviewed.startingCells(), started = true))
+            val saved = requireNotNull(GameRepository(storage).game(reviewed)).puzzle
+            val link = puzzleShareLink(saved, "https://example.com/ninefold/?old=1#old")
+            assertTrue(link.startsWith("https://example.com/ninefold/#puzzle=sudokupad.v1."))
+            assertEquals(source, Base64.UrlSafe.decode(link.substringAfter("v1.")).decodeToString())
+            assertNull(puzzleFromShareLink(link))
+            assertEquals(imported, importPuzzleLink("  $link  ") { url ->
+                assertEquals(source, url)
+                importSudokuPadPuzzle(url, client)
+            })
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
+    fun changingGivensOrLineRulesKeepsTheEditedPuzzleInTheLink() {
+        val line = PuzzleLine(listOf(GridPoint(.5, .5), GridPoint(.5, 1.5)))
+        val imported = SudokuFixtures.empty.copy(sourceUrl = "https://sudokupad.app/example",
+            lines = listOf(line), shareBySource = true)
+        val edits = listOf(
+            imported.withReviewedImport("1" + ".".repeat(80), imported.lines),
+            imported.withReviewedImport(imported.givens, listOf(line.copy(rule = LineRule.Renban))),
+        )
+        edits.forEach { edited ->
+            assertEquals(edited, puzzleFromShareLink(puzzleShareLink(edited)))
+        }
+    }
+
+    @Test
+    fun rejectsInvalidSudokuPadReferencesBeforeFetching() = runTest {
+        val prefix = "https://example.com/#puzzle=sudokupad.v1."
+        val foreignUrl = Base64.UrlSafe.encode("https://example.com/puzzle".encodeToByteArray())
+        listOf("", "???", foreignUrl).forEach { payload ->
+            assertFailsWith<IllegalArgumentException> { importPuzzleLink(prefix + payload) { error("Unexpected fetch") } }
+        }
+    }
+
     @Test
     fun importsPastedSharedLinksLocallyAndKeepsSudokuPadSupport() = runTest {
         val puzzle = SudokuFixtures.classic.copy(sourceUrl = "https://sudokupad.app/example")

@@ -288,8 +288,10 @@ internal class GameRepository(
         // Keep the storage identity and catalog video even if the converter's metadata changes.
         val oldGame = games[sourceUrl]
         val oldPuzzle = oldGame?.puzzle ?: puzzles[sourceUrl] ?: read<Puzzle>("puzzle.$sourceUrl")
-        val puzzle = converted.copy(sourceUrl = sourceUrl, videoUrl = videoUrl ?: oldPuzzle?.videoUrl ?: converted.videoUrl,
-            originalSourceUrl = oldPuzzle?.originalSourceUrl ?: converted.originalSourceUrl)
+        val retainedVideo = videoUrl ?: oldPuzzle?.videoUrl ?: converted.videoUrl
+        val puzzle = converted.copy(sourceUrl = sourceUrl, videoUrl = retainedVideo,
+            originalSourceUrl = oldPuzzle?.originalSourceUrl ?: converted.originalSourceUrl,
+            shareBySource = converted.shareBySource && retainedVideo == converted.videoUrl)
         require(oldGame == null || oldGame.puzzle.size == puzzle.size) { "The archived puzzle has a different grid size." }
         val starting = puzzle.startingCells()
         fun reconcile(cells: List<CellState>) = cells.mapIndexed { index, cell ->
@@ -329,7 +331,11 @@ internal class GameRepository(
         val puzzle = withTimeout(15_000) {
             fetch?.invoke(entry.puzzleUrl) ?: fetchArchivedPuzzle(entry.puzzleUrl, entry.puzzlePath)
         }
-            .let { it.copy(videoUrl = entry.videoUrl ?: it.videoUrl, originalSourceUrl = entry.originalPuzzleUrl ?: it.originalSourceUrl) }
+            .let {
+                val video = entry.videoUrl ?: it.videoUrl
+                it.copy(videoUrl = video, originalSourceUrl = entry.originalPuzzleUrl ?: it.originalSourceUrl,
+                    shareBySource = it.shareBySource && video == it.videoUrl)
+            }
         val saved = keepOfflinePuzzle(entry.puzzleUrl, puzzle)
         check(saved || !persist) { "Puzzle converted, but could not save it for offline play." }
         puzzle

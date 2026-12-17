@@ -87,8 +87,8 @@ are preserved for drawing and checking; puzzles without region data use regular 
 (for example, 2×3 boxes for a 6×6 grid). The board, number pad, selection, fog, saved games,
 and share links use the imported size.
 
-Import → Puzzle link accepts SudokuPad URLs for puzzles in the Ninefold catalog,
-as well as self-contained Ninefold share links. SudokuPad links load the archived response
+Import → Puzzle link accepts Ninefold share links and SudokuPad URLs for puzzles in the
+Ninefold catalog. SudokuPad links load the archived response
 from Ninefold's catalog host. The importer supports SudokuPad's `scl`/compact JSON and
 `fpuz` representations. The original SudokuPad page remains available as a source link.
 
@@ -245,19 +245,17 @@ Keypad presses and input-mode changes keep the current selection.
 
 ### Sharing puzzles
 
-Rules includes a selectable Puzzle link and Copy puzzle link for every puzzle, including catalog,
-SudokuPad, screenshot, and manual imports. Opening the link in the web app imports the puzzle and
-shows its rules. The link contains the complete puzzle (including variant clues, assigned line rules,
-artwork, metadata, and solution when available); moves, notes, and elapsed time are not shared.
+Use Share puzzle in the top bar. Opening the link in the web app imports the puzzle and shows
+its rules. An unchanged SudokuPad import can share its original URL and load the puzzle from
+the Ninefold archive on the receiving device. Self-contained links preserve the full puzzle,
+including edits, and work offline. All share links omit moves, notes, and elapsed time.
 Existing progress on the receiving device resumes if it already has that puzzle saved.
-The puzzle data is encoded in the URL fragment, so no upload or puzzle hosting service is needed.
-Native apps generate links to the hosted web app; web builds use their current host and path.
+Native apps generate links to the hosted web app. Web builds use their current host and path.
 
 On Desktop, iOS, Android, or an installed PWA, open Import → Puzzle link, paste the shared URL,
-and select Load puzzle. Review it, confirm the clues, and select Import puzzle. Shared links decode
-locally and work offline. This tab also accepts SudokuPad URLs (which require a connection).
-Opening a shared HTTPS link directly currently targets the web app; native app deep linking is not
-configured. Pasting inside the installed app or PWA imports into that app’s own saved games.
+and select Load puzzle. Review it, confirm the clues, and select Import puzzle. Links to SudokuPad
+originals require a connection. Opening a shared HTTPS link directly launches the web app.
+Pasting inside the installed app or PWA imports into that app’s own saved games.
 
 ### Video cards
 
