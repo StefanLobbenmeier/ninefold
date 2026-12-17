@@ -54,6 +54,7 @@ internal fun ImportDialog(onDismiss: () -> Unit, onImport: (Puzzle) -> Unit) {
     var code by remember { mutableStateOf("") }
     var link by remember { mutableStateOf("") }
     var importedPuzzle by remember { mutableStateOf<Puzzle?>(null) }
+    var reviewedLines by remember(importedPuzzle) { mutableStateOf(importedPuzzle?.lines.orEmpty()) }
     var showLineRules by remember { mutableStateOf(false) }
     var adjusting by remember { mutableStateOf(false) }
     var firstCorner by remember { mutableStateOf<Offset?>(null) }
@@ -62,7 +63,7 @@ internal fun ImportDialog(onDismiss: () -> Unit, onImport: (Puzzle) -> Unit) {
     var confirmed by remember { mutableStateOf(false) }
     val parsed = remember(code) { parseClassicGrid(code) }
 
-    LaunchedEffect(grid, importedPuzzle) {
+    LaunchedEffect(grid, importedPuzzle, reviewedLines) {
         validation = null; confirmed = false
         val current = grid ?: return@LaunchedEffect
         if (importedPuzzle != null) { checking = false; return@LaunchedEffect }
@@ -128,7 +129,7 @@ internal fun ImportDialog(onDismiss: () -> Unit, onImport: (Puzzle) -> Unit) {
             try {
                 val puzzle = importPuzzleLink(link)
                 importedPuzzle = puzzle; grid = puzzle.givens; uncertain = emptySet()
-                if (!link.trim().substringAfter('#', "").startsWith("puzzle=") && puzzle.lines.isNotEmpty()) showLineRules = true
+                if (!isPuzzleShareLink(link.trim()) && puzzle.lines.isNotEmpty()) showLineRules = true
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { message = e.message ?: "Could not import this puzzle link." }
             finally { busy = false }
@@ -156,7 +157,7 @@ internal fun ImportDialog(onDismiss: () -> Unit, onImport: (Puzzle) -> Unit) {
                         if (code.isNotBlank() && parsed == null) Text("Enter exactly 81 cells. Puzzle links and variants are not supported here.", color = MaterialTheme.colorScheme.error)
                         Button({ grid = parsed; uncertain = emptySet() }, enabled = parsed != null && !busy) { Text("Review grid") }
                     } else {
-                        Text("Paste a Ninefold share link or a sudokupad.app puzzle URL. Shared links work offline and preserve the puzzle’s clues, rules, graphics, and metadata.")
+                        Text("Paste a Ninefold share link or a sudokupad.app puzzle URL. Links to SudokuPad originals need an internet connection.")
                         OutlinedTextField(link, { link = it }, Modifier.fillMaxWidth(), label = { Text("Puzzle URL") }, singleLine = true,
                             placeholder = { Text("https://sudokupad.app/hDNMJqPmTh") })
                         Button(::loadLink, enabled = link.isNotBlank() && !busy) { Text("Load puzzle") }
@@ -180,8 +181,8 @@ internal fun ImportDialog(onDismiss: () -> Unit, onImport: (Puzzle) -> Unit) {
                     if (importedPuzzle?.antiKnight == true) {
                         Text("Knight’s move rule imported: cells a chess knight’s move apart cannot contain the same digit.")
                     }
-                    importedPuzzle?.takeIf { it.lines.isNotEmpty() }?.let { puzzle ->
-                        val unspecified = puzzle.lines.count { it.rule == LineRule.Unspecified }
+                    if (reviewedLines.isNotEmpty()) {
+                        val unspecified = reviewedLines.count { it.rule == LineRule.Unspecified }
                         OutlinedButton({ showLineRules = true }) {
                             Text(if (unspecified == 0) "Review line rules" else "Assign line rules ($unspecified display only)")
                         }
@@ -219,7 +220,9 @@ internal fun ImportDialog(onDismiss: () -> Unit, onImport: (Puzzle) -> Unit) {
                         val editor: @Composable () -> Unit = {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 val current = requireNotNull(grid)
-                                val puzzle = remember(current, importedPuzzle) { importedPuzzle?.copy(givens = current) ?: Puzzle("", "", current) }
+                                val puzzle = remember(current, importedPuzzle, reviewedLines) {
+                                    importedPuzzle?.copy(givens = current, lines = reviewedLines) ?: Puzzle("", "", current)
+                                }
                                 val conflicts = remember(current) { conflictsFor(puzzle, puzzle.startingCells()) }
                                 Text("Imported clues · row ${selected.row + 1}, column ${selected.column + 1}", fontWeight = FontWeight.SemiBold)
                                 SudokuBoard(puzzle, puzzle.startingCells(), setOf(selected), conflicts, uncertain) { if (!busy) selected = it }
@@ -258,14 +261,19 @@ internal fun ImportDialog(onDismiss: () -> Unit, onImport: (Puzzle) -> Unit) {
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton({ grid = null; importedPuzzle = null; image = null; gray = null; bounds = null; message = null; confirmed = false }, enabled = !busy) { Text("Choose another puzzle") }
-                        Button({ grid?.let { onImport(importedPuzzle?.copy(givens = it) ?: Puzzle("Imported classic", "Imported puzzle", it, solution = validation?.solution)) } }, enabled = confirmed && !busy && !checking) { Text(if (warning) "Import with warning" else "Import puzzle") }
+                        Button({
+                            grid?.let {
+                                onImport(importedPuzzle?.withReviewedImport(it, reviewedLines)
+                                    ?: Puzzle("Imported classic", "Imported puzzle", it, solution = validation?.solution))
+                            }
+                        }, enabled = confirmed && !busy && !checking) { Text(if (warning) "Import with warning" else "Import puzzle") }
                     }
                 }
             }
         }
     }
-    if (showLineRules) importedPuzzle?.let { puzzle ->
-        LineRulesDialog(puzzle.lines, { lines -> importedPuzzle = puzzle.copy(lines = lines); showLineRules = false }, { showLineRules = false })
+    if (showLineRules) {
+        LineRulesDialog(reviewedLines, { lines -> reviewedLines = lines; showLineRules = false }, { showLineRules = false })
     }
 }
 

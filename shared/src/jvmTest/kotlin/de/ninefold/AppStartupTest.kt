@@ -159,6 +159,21 @@ class AppStartupTest {
     }
 
     @Test
+    fun sharedSudokuPadReferenceImportsOnStartup() {
+        val storage = MemoryAppStorage()
+        val source = "https://sudokupad.app/example"
+        val puzzle = SudokuFixtures.classic.copy(title = "SudokuPad original", sourceUrl = source, shareBySource = true)
+        val requestedUrls = mutableListOf<String>()
+        compose.setContent {
+            App(storage = storage, indexRepository = emptyIndex(), initialShareLink = puzzleShareLink(puzzle),
+                fetchSharedSudokuPad = { url -> requestedUrls += url; puzzle })
+        }
+        compose.onNodeWithText("Okay, start puzzle").performClick()
+        compose.runOnIdle { assertEquals(listOf(source), requestedUrls) }
+        assertEquals(puzzle, GameRepository(storage).game(puzzle)?.puzzle)
+    }
+
+    @Test
     fun savedCatalogOpensOfflineWithoutRefreshing() {
         val storage = MemoryAppStorage()
         val url = "https://sudokupad.app/synthetic-offline"

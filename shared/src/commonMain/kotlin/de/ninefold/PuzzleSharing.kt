@@ -6,20 +6,30 @@ import kotlinx.serialization.json.Json
 
 const val DEFAULT_SHARE_BASE_URL = "https://stefanlobbenmeier.github.io/ninefold/"
 private const val SHARE_PREFIX = "puzzle=v1."
+private const val SUDOKUPAD_SHARE_PREFIX = "puzzle=sudokupad.v1."
 private const val MAX_SHARE_LENGTH = 1_000_000
 private val shareJson = Json { ignoreUnknownKeys = true }
 
-/** The complete puzzle travels in the fragment, without a server or the sender's progress. */
 fun puzzleShareLink(puzzle: Puzzle, baseUrl: String = DEFAULT_SHARE_BASE_URL): String {
-    val payload = Base64.UrlSafe.encode(shareJson.encodeToString(puzzle).encodeToByteArray())
+    val source = puzzle.sourceUrl?.takeIf { puzzle.shareBySource && isSudokuPadUrl(it) }
+    val original = puzzle.originalSourceUrl?.takeIf {
+        source != null && isSudokuPadUrl(it) && sudokuPadPuzzleId(it) == sudokuPadPuzzleId(source)
+    }
+    val reference = original ?: source
+    val prefix = if (reference == null) SHARE_PREFIX else SUDOKUPAD_SHARE_PREFIX
+    val payload = Base64.UrlSafe.encode((reference ?: shareJson.encodeToString(puzzle)).encodeToByteArray())
     require(payload.length <= MAX_SHARE_LENGTH) { "This puzzle is too large to share as a link." }
-    return baseUrl.substringBefore('#').substringBefore('?') + "#" + SHARE_PREFIX + payload
+    return baseUrl.substringBefore('#').substringBefore('?') + "#" + prefix + payload
 }
 
-/** Returns null for ordinary app URLs; malformed puzzle links report a recoverable error. */
+internal fun isPuzzleShareLink(link: String): Boolean = link.substringAfter('#', "").startsWith("puzzle=")
+
+private fun isSudokuPadUrl(url: String): Boolean = sudokuPadLink.containsMatchIn(url) && sudokuPadPuzzleId(url) != null
+
+/** Decodes self-contained share links. Source references are resolved by [importPuzzleLink]. */
 fun puzzleFromShareLink(link: String): Puzzle? {
     val fragment = link.substringAfter('#', "")
-    if (!fragment.startsWith("puzzle=")) return null
+    if (!isPuzzleShareLink(link) || fragment.startsWith(SUDOKUPAD_SHARE_PREFIX)) return null
     require(fragment.startsWith(SHARE_PREFIX)) { "This puzzle link uses an unsupported version." }
     val payload = fragment.removePrefix(SHARE_PREFIX)
     require(payload.length in 1..MAX_SHARE_LENGTH) { "This puzzle link is empty or too large." }
@@ -47,13 +57,28 @@ fun puzzleFromShareLink(link: String): Puzzle? {
     return puzzle
 }
 
-/** Shared links are decoded locally; only SudokuPad links need a download. */
 internal suspend fun importPuzzleLink(
     input: String,
     fetchSudokuPad: suspend (String) -> Puzzle = ::importSudokuPadPuzzle,
 ): Puzzle {
     val link = input.trim()
     puzzleFromShareLink(link)?.let { return it }
+    val fragment = link.substringAfter('#', "")
+    if (fragment.startsWith(SUDOKUPAD_SHARE_PREFIX)) {
+        val payload = fragment.removePrefix(SUDOKUPAD_SHARE_PREFIX)
+        require(payload.length in 1..MAX_SHARE_LENGTH) { "This puzzle link is empty or too large." }
+        val source = try {
+            Base64.UrlSafe.decode(payload).decodeToString(throwOnInvalidSequence = true)
+        } catch (error: Exception) {
+            throw IllegalArgumentException("This puzzle link is damaged or incomplete.", error)
+        }
+        require(isSudokuPadUrl(source)) { "This puzzle link has an invalid SudokuPad URL." }
+        return fetchSudokuPad(source)
+    }
     require(sudokuPadPuzzleId(link) != null) { "Paste a Ninefold share link or a sudokupad.app puzzle URL." }
     return fetchSudokuPad(link)
 }
+
+internal fun Puzzle.withReviewedImport(givens: String, lines: List<PuzzleLine>): Puzzle =
+    if (this.givens == givens && this.lines == lines) this
+    else copy(givens = givens, lines = lines, shareBySource = false)

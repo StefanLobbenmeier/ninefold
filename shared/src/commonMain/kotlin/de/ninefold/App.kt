@@ -124,6 +124,7 @@ fun App(
     onApplyUpdate: () -> Unit = {},
     onPlayingChange: (Boolean) -> Unit = {},
     resolveThumbnail: (suspend (url: String, cacheOnly: Boolean) -> String?)? = null,
+    fetchSharedSudokuPad: suspend (String) -> Puzzle = ::importSudokuPadPuzzle,
 ) {
     val localIndexCache = remember(storage, indexCache) { indexCache ?: object : SudokuIndexCache {
         override suspend fun read() = storage.read("ninefold.sudoku-index.v1")
@@ -135,10 +136,24 @@ fun App(
         colorScheme = lightColorScheme(primary = Moss, onPrimary = Color.White, primaryContainer = Sage, onPrimaryContainer = Moss, secondary = Moss, secondaryContainer = Sage, onSecondaryContainer = Moss, background = Paper, surface = Color.White, onSurface = Ink, onSurfaceVariant = Color(0xFF68756D), outline = Color(0xFFC6CEC5), error = ErrorRed),
         typography = Typography(),
     ) {
-        val sharedPuzzle = remember(initialShareLink) { runCatching { initialShareLink?.let(::puzzleFromShareLink) } }
-        var shareError by remember(initialShareLink) { mutableStateOf(sharedPuzzle.exceptionOrNull()?.message) }
+        val startupLink = initialShareLink?.trim()?.takeIf(::isPuzzleShareLink)
+        var loadingShare by remember(startupLink) { mutableStateOf(startupLink != null) }
+        var shareError by remember(startupLink) { mutableStateOf<String?>(null) }
         var browseTab by remember { mutableStateOf(false) }
-        var activePuzzle by remember(initialShareLink) { mutableStateOf(sharedPuzzle.getOrNull()) }
+        var activePuzzle by remember(startupLink) { mutableStateOf<Puzzle?>(null) }
+        LaunchedEffect(startupLink) {
+            if (startupLink != null) {
+                try {
+                    activePuzzle = importPuzzleLink(startupLink, fetchSharedSudokuPad)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    shareError = error.message ?: "Could not import this puzzle link."
+                } finally {
+                    loadingShare = false
+                }
+            }
+        }
         val repository = remember(localIndexCache, indexRepository) { indexRepository ?: SudokuIndexRepository(localIndexCache) }
         val screenState = rememberSaveableStateHolder()
         val current = activePuzzle
@@ -146,7 +161,10 @@ fun App(
         var showStorage by remember { mutableStateOf(false) }
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (current == null) screenState.SaveableStateProvider("catalog") {
+                if (loadingShare) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("Loading shared puzzle…")
+                }
+                else if (current == null) screenState.SaveableStateProvider("catalog") {
                     SudokuCatalog(repository, games, catalogDownloadScope, appUpdateState, onApplyUpdate, browseTab,
                         onTab = { browseTab = it }, resolveThumbnail = resolveThumbnail, onOpen = { activePuzzle = it })
                 }
