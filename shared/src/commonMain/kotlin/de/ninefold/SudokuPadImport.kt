@@ -173,7 +173,8 @@ private fun puzzleFromJson(root: JsonObject, fpuzzles: Boolean, sourceUrl: Strin
     }.joinToString("")
     val cellShading = sourceCells.flatMapIndexed { r, row -> row.jsonArray.mapIndexedNotNull { c, element ->
         element.jsonObject.string("color")?.takeIf(::isImportedCellColor)?.let { color ->
-            PuzzleOverlay(GridPoint(r + .5, c + .5), 1.0, 1.0, color, rounded = false)
+            val fill = if (fpuzzles) fpuzzlesCellFill(color) else color
+            PuzzleOverlay(GridPoint(r + .5, c + .5), 1.0, 1.0, fill, rounded = false)
         }
     } }
     val solution = metadata.string("solution") ?: root.array("solution")?.mapNotNull(JsonElement::asCellSymbol)?.joinToString("") { it.symbolText() }
@@ -746,6 +747,19 @@ private fun lzDecompress(length: Int, resetValue: Int, nextValue: (Int) -> Int):
 /** Restrict authored shading to unambiguous CSS hex colors; other encodings remain reported. */
 internal fun isImportedCellColor(value: String): Boolean =
     Regex("^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$").matches(value)
+
+private fun fpuzzlesCellFill(color: String): String {
+    val rgb = when (color.length) {
+        4 -> color.drop(1).map { "$it$it" }.joinToString("", prefix = "#")
+        7 -> color
+        else -> return color // CSS hex already includes alpha.
+    }
+    // SudokuPad uses half opacity for legacy f-puzzles shading with an RGB fill.
+    return when (rgb.uppercase()) {
+        "#000000", "#FFFFFF", "#CFCFCF" -> color
+        else -> "${rgb}80"
+    }
+}
 
 /** Preserve exported regions, including rectangular and irregular boxes. */
 private fun parseRegions(root: JsonObject, cells: JsonArray, fpuzzles: Boolean, size: Int): List<Set<CellPosition>>? {

@@ -172,7 +172,7 @@ class SudokuPadImportTest {
         val payload = SudokuFixtures.fpuzzlesPayload().replaceFirst("{}",
             """{"color":"#A8A8A8","givenPencilMarks":[1,3],"given":true}""")
         val puzzle = parseSudokuPadPayload(payload)
-        assertEquals(listOf(PuzzleOverlay(GridPoint(.5, .5), 1.0, 1.0, "#A8A8A8", rounded = false)), puzzle.underlays)
+        assertEquals(listOf(PuzzleOverlay(GridPoint(.5, .5), 1.0, 1.0, "#A8A8A880", rounded = false)), puzzle.underlays)
         assertTrue(puzzle.importOmissions.any { it.path == "$.grid[0][0].givenPencilMarks" })
         assertTrue(puzzle.importOmissions.none { it.path.endsWith(".color") || it.path.endsWith(".given") })
         val malformed = parseSudokuPadPayload(payload.replace("#A8A8A8", "palette-2").replace("\"given\":true", "\"given\":2"))

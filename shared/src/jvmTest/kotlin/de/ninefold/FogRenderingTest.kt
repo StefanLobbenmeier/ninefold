@@ -22,6 +22,26 @@ import kotlin.test.assertTrue
 class FogRenderingTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun legacyFpuzzlesCellShadingUsesHalfOpacityInRevealedCells() {
+        val payload = SudokuFixtures.fpuzzlesPayload(givens = "....", properties = """"foglight":["R1C1","R1C2","R2C2"]""")
+            .replace("[{}, {}]", """[{"c":"#F9B"},{"c":"#30609040"}]""")
+        val puzzle = requireNotNull(puzzleFromShareLink(puzzleShareLink(parseSudokuPadPayload(payload))))
+        compose.setContent {
+            MaterialTheme {
+                SudokuBoard(puzzle, puzzle.startingCells(), emptySet(), emptySet(),
+                    modifier = Modifier.width(240.dp).testTag("board"), onSelect = {})
+            }
+        }
+
+        val pixels = compose.onNodeWithTag("board").captureToImage().toPixelMap()
+        val first = pixels.width / 4
+        val second = pixels.width * 3 / 4
+        assertEquals(Color(0xFFFFCCDD), pixels[first, first])
+        assertEquals(Color(0xFFCBD7E3), pixels[second, first])
+        assertEquals(Color(0xFFB4B7B5), pixels[first, second])
+        assertEquals(Color(0xFFCBD7E3), pixels[second, second])
+    }
+
     @Test fun importedGridLinesStayVisibleAboveFog() {
         val imported = parseSudokuPadPayload(SudokuFixtures.sudokuPadPayload(properties = """
             "foglight":[],
