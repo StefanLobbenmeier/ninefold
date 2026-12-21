@@ -811,6 +811,9 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
             GridLines(puzzle, inset, boxGap, gridGapExclusions = gridGapExclusions)
             PuzzleGraphics(puzzle, inset, boxGap, measurer, hiddenOverlays = revealedMarks + gridGapExclusions, fadedOutsideClues = fadedOutsideClues, fadedOutsideArrows = fadedOutsideArrows)
             imageOverlay?.let { BoardImage(it, Modifier.matchParentSize()) }
+            if (puzzle.fogLights != null) Canvas(Modifier.matchParentSize().padding(inset)) {
+                drawPath(fogMask(puzzle.size, boxGap.toPx(), litCells), Color(0xFFB4B7B5))
+            }
             val activePen = penInput.takeIf { interactive }
             var penPreview by remember(puzzle.size, activePen != null) { mutableStateOf(emptyList<PenMark>()) }
             BoardCells(puzzle, boxGap, Modifier.fillMaxSize().padding(inset)) {
@@ -828,14 +831,13 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
                     }.let { if (colours.isNotEmpty()) it.copy(alpha = minOf(it.alpha, .18f)) else it }
                     Canvas(Modifier.fillMaxSize()) {
                         val fogged = puzzle.fogLights != null && position !in litCells
-                        if (fogged) drawRect(Color(0xFFB4B7B5))
                         if (fogged || imageOverlay != null) drawCellColours(colours)
                         drawRect(background)
                     }
                 }
             }
             // Fog covers artwork, but its hidden cells still need visible boundaries.
-            if (puzzle.fogLights != null) GridLines(puzzle, inset, boxGap, litCells, gridGapExclusions)
+            if (puzzle.fogLights != null) GridLines(puzzle, inset, boxGap, litCells)
             if (cellGridLines.isNotEmpty()) Canvas(Modifier.matchParentSize().padding(inset)) {
                 val x = BoardAxis(size.width, boxGap.toPx(), puzzle.size)
                 val y = BoardAxis(size.height, boxGap.toPx(), puzzle.size)
@@ -1008,6 +1010,20 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
     }
 }
 
+// Extend fog to divider centers so it also covers artwork in the box spacers.
+private fun DrawScope.fogMask(gridSize: Int, boxGap: Float, litCells: Set<CellPosition>): Path {
+    val x = BoardAxis(size.width, boxGap, gridSize)
+    val y = BoardAxis(size.height, boxGap, gridSize)
+    return Path().apply {
+        repeat(gridSize) { row -> repeat(gridSize) { column ->
+            if (CellPosition(row, column) !in litCells) addRect(Rect(
+                x.at(column.toDouble()), y.at(row.toDouble()),
+                x.at(column + 1.0), y.at(row + 1.0),
+            ))
+        } }
+    }
+}
+
 @Composable
 private fun GridLines(
     puzzle: Puzzle, inset: Dp, boxGap: Dp, litCells: Set<CellPosition>? = null,
@@ -1021,15 +1037,19 @@ private fun GridLines(
         val vertical = BoardAxis(size.height, boxGap.toPx(), puzzle.size)
         val regions = puzzle.regionCells()
         fun region(row: Int, column: Int) = regions.indexOfFirst { CellPosition(row, column) in it }
-        val fogMask = Path().apply {
-            if (litCells != null) repeat(puzzle.size) { row -> repeat(puzzle.size) { column ->
-                if (CellPosition(row, column) !in litCells) addRect(androidx.compose.ui.geometry.Rect(
-                    if (column == 0) 0f else horizontal.divider(column),
-                    if (row == 0) 0f else vertical.divider(row),
-                    if (column == puzzle.size - 1) size.width else horizontal.divider(column + 1),
-                    if (row == puzzle.size - 1) size.height else vertical.divider(row + 1),
-                ))
-            } }
+        fun drawLines() {
+            for (line in 1 until puzzle.size) for (offset in 0 until puzzle.size) {
+                val x = horizontal.divider(line)
+                val y = vertical.divider(line)
+                drawLine(color, Offset(x, vertical.at(offset.toDouble())), Offset(x, vertical.at(offset + 1.0)),
+                    if (region(offset, line - 1) != region(offset, line)) thick else thin)
+                drawLine(color, Offset(horizontal.at(offset.toDouble()), y), Offset(horizontal.at(offset + 1.0), y),
+                    if (region(line - 1, offset) != region(line, offset)) thick else thin)
+            }
+        }
+        if (litCells != null) {
+            clipPath(fogMask(puzzle.size, boxGap.toPx(), litCells)) { drawLines() }
+            return@Canvas
         }
         // White clue fills erase only grid strokes, leaving cell colours and notes intact.
         val clueGaps = Path().apply {
@@ -1045,19 +1065,7 @@ private fun GridLines(
                 }
             }
         }
-        fun drawLines() {
-            for (line in 1 until puzzle.size) for (offset in 0 until puzzle.size) {
-                val x = horizontal.divider(line)
-                val y = vertical.divider(line)
-                drawLine(color, Offset(x, vertical.at(offset.toDouble())), Offset(x, vertical.at(offset + 1.0)),
-                    if (region(offset, line - 1) != region(offset, line)) thick else thin)
-                drawLine(color, Offset(horizontal.at(offset.toDouble()), y), Offset(horizontal.at(offset + 1.0), y),
-                    if (region(line - 1, offset) != region(line, offset)) thick else thin)
-            }
-        }
-        clipPath(clueGaps, ClipOp.Difference) {
-            if (litCells == null) drawLines() else clipPath(fogMask) { drawLines() }
-        }
+        clipPath(clueGaps, ClipOp.Difference) { drawLines() }
     }
 }
 

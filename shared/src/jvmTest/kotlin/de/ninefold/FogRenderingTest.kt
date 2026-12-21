@@ -134,6 +134,49 @@ class FogRenderingTest {
         assertEquals(Color.White, revealed[x, y])
     }
 
+    @Test fun hiddenArrowPillsAndShaftLeaveNoTraceAcrossGridDividers() {
+        val imported = parseSudokuPadPayload(SudokuFixtures.sudokuPadPayload(properties = """
+            "foglight":[],
+            "overlays":[
+                {"center":[0.5,1],"width":1.8,"height":0.8,"rounded":true,"backgroundColor":"#FFFFFF","borderColor":"#AAAAAA"},
+                {"center":[1.5,3],"width":1.8,"height":0.8,"rounded":true,"backgroundColor":"#FFFFFF","borderColor":"#AAAAAA"}
+            ],
+            "arrows":[
+                {"wayPoints":[[1.5,3.9],[1.5,4.5],[4.5,4.5]],"color":"#AAAAAA","thickness":3.2}
+            ]
+        """))
+        var puzzle by mutableStateOf(SudokuFixtures.empty.copy(fogLights = emptySet()))
+        compose.setContent {
+            MaterialTheme {
+                SudokuBoard(puzzle, puzzle.startingCells(), emptySet(), emptySet(),
+                    modifier = Modifier.width(450.dp).testTag("board"), onSelect = {})
+            }
+        }
+        val board = compose.onNodeWithTag("board")
+        val expected = board.captureToImage().toPixelMap()
+        compose.runOnIdle { puzzle = imported }
+        val hidden = board.captureToImage().toPixelMap()
+        for (y in 0 until expected.height) for (x in 0 until expected.width) {
+            assertEquals(expected[x, y], hidden[x, y], "Hidden artwork changed pixel $x,$y")
+        }
+
+        compose.runOnIdle {
+            puzzle = imported.copy(fogLights = setOf(
+                CellPosition(0, 0), CellPosition(0, 1), CellPosition(1, 2), CellPosition(1, 3),
+            ))
+        }
+        val revealed = board.captureToImage().toPixelMap()
+        val density = revealed.width / 450f
+        val inset = kotlin.math.round(2 * density)
+        val axis = BoardAxis(revealed.width - 2 * inset, kotlin.math.round(.95f * density))
+        for (pill in imported.overlays) {
+            val x = (inset + axis.at(pill.center.column)).toInt()
+            val y = (inset + axis.at(pill.center.row)).toInt()
+            assertTrue(expected[x, y] != Color.White)
+            assertEquals(Color.White, revealed[x, y])
+        }
+    }
+
     @Test fun hiddenXVBackingLeavesTheGridLineIntactUntilFogLifts() {
         val mark = PuzzleOverlay(GridPoint(1.0, 1.5), .35, .35,
             backgroundColor = "#FFFFFF", text = "X", rounded = true)
