@@ -176,8 +176,11 @@ fun checkAgainstSolution(puzzle: Puzzle, cells: List<CellState>): PuzzleCheckRes
             val invalid = cell.cornerNotes.filterTo(mutableSetOf(), ::checkedSymbol) - validCornerSymbols[block(index)].orEmpty()
             if (invalid.isNotEmpty()) pencilMarks[index] = invalid
         }
-        if (cell.value == null && cell.centreNotes.any(::checkedSymbol) && answer !in cell.centreNotes) {
-            pencilMarks[index] = pencilMarks[index].orEmpty() + cell.centreNotes.filter(::checkedSymbol)
+        // A placeholder letter could stand for the answer in a numeric puzzle.
+        if (cell.value == null && cell.centreNotes.isNotEmpty() &&
+            cell.centreNotes.all(::checkedSymbol) && answer !in cell.centreNotes
+        ) {
+            pencilMarks[index] = pencilMarks[index].orEmpty() + cell.centreNotes
         }
     }
     return PuzzleCheckResult(conflicts, pencilMarks)

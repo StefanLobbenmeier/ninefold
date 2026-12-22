@@ -49,4 +49,26 @@ class LetterInputTest {
         cells[1] = CellState(value = 10)
         assertEquals(setOf(0, 1), checkSudokuRules(puzzle, cells).cells)
     }
+
+    @Test fun mixedCentreNotesCanContainAnUnresolvedPlaceholderForTheAnswer() {
+        val puzzle = SudokuFixtures.empty.copy(solution = SudokuFixtures.classic.solution)
+        val cells = puzzle.startingCells().toMutableList().also {
+            it[0] = CellState(centreNotes = setOf(3, 10))
+            it[1] = CellState(centreNotes = setOf(1, 2))
+            it[9] = CellState(value = 3)
+        }
+
+        assertEquals(mapOf(0 to setOf(3)), checkSudokuRules(puzzle, cells).pencilMarks)
+        assertEquals(mapOf(1 to setOf(1, 2)), checkAgainstSolution(puzzle, cells).pencilMarks)
+    }
+
+    @Test fun mixedCentreNotesAreCheckedWhenLettersArePartOfTheSolution() {
+        val puzzle = parseSudokuPadPayload(SudokuFixtures.sudokuPadPayload("....", """"solution":["A",1,1,"A"]"""))
+        val cells = puzzle.startingCells().toMutableList().also {
+            it[0] = CellState(centreNotes = setOf(1, 10))
+            it[1] = CellState(centreNotes = setOf(2, 10))
+        }
+
+        assertEquals(mapOf(1 to setOf(2, 10)), checkAgainstSolution(puzzle, cells).pencilMarks)
+    }
 }
