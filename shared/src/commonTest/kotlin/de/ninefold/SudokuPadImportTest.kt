@@ -252,6 +252,22 @@ class SudokuPadImportTest {
         assertEquals(puzzle, puzzleFromShareLink(puzzleShareLink(puzzle)))
     }
 
+    @Test fun importsSvgLinePathDataFromPackedSudokuPadFields() {
+        val path = "M32 32 96 32V96Z M160 160C160 96 224 96 224 160"
+        val puzzle = parseSudokuPadPayload(SudokuFixtures.sudokuPadPayload(properties = """"l":[
+            {"d2":"$path","c":"#f66f","th":9.6},
+            {"d2":"invalid","c":"#123456"}
+        ]"""))
+
+        val line = puzzle.lines.single()
+        assertEquals(path, line.svgPath)
+        assertEquals("#f66f", line.color)
+        assertEquals(7.5, line.thickness, 0.0001)
+        assertEquals(LineRule.Unspecified, line.rule)
+        assertTrue(line.points.isEmpty())
+        assertEquals(listOf("$.lines[1].d"), puzzle.importOmissions.map { it.path }.filter { it.startsWith("$.lines[") })
+    }
+
     @Test fun importsFpuzzlesLineOutlineColorsForEveryPath() {
         val puzzle = parseSudokuPadPayload(SudokuFixtures.fpuzzlesPayload(properties = """"line":[
             {"lines":[["R1C1","R1C2"],["R2C1","R2C2"]],"outlineC":"#3366FF"},

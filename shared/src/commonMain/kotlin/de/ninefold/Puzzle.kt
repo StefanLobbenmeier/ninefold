@@ -51,6 +51,8 @@ data class PuzzleLine(
     val rule: LineRule = LineRule.Unspecified,
     val drawThermometerBulb: Boolean = true,
     val onCellGrid: Boolean = false,
+    /** Decorative SVG path data in SudokuPad's 64-unit cell coordinates. */
+    val svgPath: String? = null,
 )
 @Serializable
 data class PuzzleArrow(

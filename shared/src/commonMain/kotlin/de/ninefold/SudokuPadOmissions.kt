@@ -83,9 +83,10 @@ internal fun sudokuPadOmissions(root: JsonObject, fpuzzles: Boolean, puzzle: Puz
         when {
             key in listOf("thermometer", "palindrome") -> "lines"
             key in listOf("arrows", "arrow") -> if (fpuzzles) "lines cells wayPoints color thickness headLength" else "wayPoints color thickness headLength"
-            else -> if (fpuzzles) "lines wayPoints outlineC lineC color thickness" else "wayPoints lineC color thickness target"
+            else -> if (fpuzzles) "lines wayPoints outlineC lineC color thickness" else "wayPoints d lineC color thickness target"
         }) { obj, path ->
-        if (!fpuzzles && key in listOf("lines", "line") && meaningful(obj["target"] ?: JsonNull) &&
+        val sclLine = !fpuzzles && key in listOf("lines", "line")
+        if (sclLine && meaningful(obj["target"] ?: JsonNull) &&
             (obj["target"] as? JsonPrimitive)?.content !in setOf("arrows", SUDOKUPAD_CELL_GRID_TARGET)) {
             report("$path.target", "Source line layer is not imported.")
         }
@@ -94,7 +95,10 @@ internal fun sudokuPadOmissions(root: JsonObject, fpuzzles: Boolean, puzzle: Puz
                 report("$path.$style", "f-puzzles arrow styling is not imported.")
         }
         if (fpuzzles && obj["lines"] is JsonArray) (obj["lines"] as JsonArray).forEachIndexed { i, group -> points(group, "$path.lines[$i]", 2) }
-        else points(obj["wayPoints"], "$path.wayPoints", 2)
+        else if (sclLine && (obj["wayPoints"] as? JsonArray).orEmpty().count(::point) < 2 && meaningful(obj["d"] ?: JsonNull)) {
+            if ((obj["d"] as? JsonPrimitive)?.contentOrNull?.parseSudokuPadLinePath() == null)
+                report("$path.d", "SVG line path cannot be parsed.", "partial")
+        } else points(obj["wayPoints"], "$path.wayPoints", 2)
         if (fpuzzles && key == "arrow" && ((obj["cells"] as? JsonArray)?.size ?: 0) > 1) report("$path.cells", "Only the first arrow bulb cell is used for validation.", "validation")
     }
     for (key in listOf("cages", "killercage")) objects(key, "cells value unique hidden") { obj, path ->

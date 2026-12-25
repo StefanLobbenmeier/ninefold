@@ -200,6 +200,26 @@ class ConstraintRenderingTest {
         assertEquals(stroke, sample(30, 40), "Overlapping translucent strokes must retain the shaft colour")
     }
 
+    @Test fun importedSvgLineKeepsItsCurveClosedContourAndDisconnectedSubpath() {
+        val puzzle = parseSudokuPadPayload(SudokuFixtures.sudokuPadPayload(properties = """"lines":[
+            {"d":"M32 32 160 32V160Z M224 288C224 160 352 160 352 288","color":"#f66f","thickness":10}
+        ]"""))
+        compose.setContent {
+            MaterialTheme {
+                SudokuBoard(puzzle, puzzle.startingCells(), emptySet(), emptySet(),
+                    modifier = Modifier.width(450.dp).testTag("board"), onSelect = {})
+            }
+        }
+        val pixels = compose.onNodeWithTag("board").captureToImage().toPixelMap()
+        val scale = pixels.width / (puzzle.size * SUDOKUPAD_SVG_CELL_SIZE)
+        fun sample(x: Int, y: Int) = pixels[(x * scale).roundToInt(), (y * scale).roundToInt()]
+        val stroke = Color(0xFFFF6666)
+        assertEquals(stroke, sample(128, 128), "The close command must add the diagonal edge")
+        assertEquals(stroke, sample(288, 192), "The cubic curve must reach its apex")
+        assertEquals(Color.White, sample(116, 144), "A move command must start a disconnected subpath")
+        assertEquals(Color.White, sample(288, 272), "The curve must remain open and unfilled")
+    }
+
     @Test fun linesAndArrowShaftsHaveRoundTipsAndJoinsWithoutWiderJoints() {
         fun points(row: Double) = listOf(GridPoint(row, 1.5), GridPoint(row, 2.5), GridPoint(row + 1, 2.5))
         val puzzle = SudokuFixtures.empty.copy(

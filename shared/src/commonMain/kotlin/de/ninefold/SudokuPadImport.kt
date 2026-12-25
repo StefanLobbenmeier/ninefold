@@ -477,17 +477,23 @@ private fun parseLines(root: JsonObject, fpuzzles: Boolean): List<PuzzleLine> {
     val source = root.array("lines") ?: root.array("line") ?: JsonArray(emptyList())
     val generic = source.flatMap { element ->
         val line = element.jsonObject
+        // f-puzzles stores generic line colors in outlineC.
+        val color = (if (fpuzzles) line.string("outlineC") else null) ?: line.string("lineC") ?: line.string("color")
+        val onCellGrid = !fpuzzles && line.string("target") == SUDOKUPAD_CELL_GRID_TARGET
         val groups = if (fpuzzles && line.array("lines") != null) line.array("lines").orEmpty().map(JsonElement::jsonArray)
             else listOf(line.array("wayPoints") ?: JsonArray(emptyList()))
         groups.mapNotNull { points ->
             val parsed = points.mapNotNull(::parsePoint)
             parsed.takeIf { it.size > 1 }?.let {
-                // f-puzzles stores generic line colors in outlineC.
-                val color = (if (fpuzzles) line.string("outlineC") else null)
-                    ?: line.string("lineC") ?: line.string("color") ?: "#A0A0A0"
-                PuzzleLine(it, color, line.double("thickness") ?: 6.0,
-                    onCellGrid = !fpuzzles && line.string("target") == SUDOKUPAD_CELL_GRID_TARGET)
+                PuzzleLine(it, color ?: "#A0A0A0", line.double("thickness") ?: 6.0, onCellGrid = onCellGrid)
             }
+        }.ifEmpty {
+            val svgPath = if (fpuzzles) null else line.string("d")?.takeIf { it.parseSudokuPadLinePath() != null }
+            if (svgPath == null) emptyList() else listOf(PuzzleLine(
+                points = emptyList(), color = color ?: "none",
+                thickness = (line.double("thickness") ?: 1.0) * 50.0 / SUDOKUPAD_SVG_CELL_SIZE,
+                onCellGrid = onCellGrid, svgPath = svgPath,
+            ))
         }
     }
     if (!fpuzzles) return generic

@@ -14,6 +14,11 @@ internal fun Puzzle.boardPaddingCells(): Float {
     // Some exporters draw outside arrows entirely as decorative line segments.
     lines.forEach { line ->
         line.points.forEach { include(it, line.thickness / 100.0) }
+        line.svgPath?.toSudokuPadLinePath()?.getBounds()?.let { bounds ->
+            val halfStroke = line.thickness / 100.0
+            include(GridPoint(bounds.top / SUDOKUPAD_SVG_CELL_SIZE, bounds.left / SUDOKUPAD_SVG_CELL_SIZE), halfStroke)
+            include(GridPoint(bounds.bottom / SUDOKUPAD_SVG_CELL_SIZE, bounds.right / SUDOKUPAD_SVG_CELL_SIZE), halfStroke)
+        }
         if (line.rule.isThermometer && line.drawThermometerBulb) line.points.firstOrNull()?.let { include(it, .35) }
     }
     arrows.forEach { arrow ->
