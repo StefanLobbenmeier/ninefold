@@ -100,7 +100,8 @@ fun puzzleFromShareLink(link: String): Puzzle? {
         puzzle.cages.all { cage -> cage.cells.all { it.valid() } } &&
         puzzle.fogLights.orEmpty().all { it.valid() } &&
         puzzle.fogLinks.orEmpty().all { link -> (link.triggers + link.cells).all { it.valid() } } &&
-        puzzle.lines.all { line -> line.points.all { it.valid() } && line.thickness.isFinite() } &&
+        puzzle.lines.all { line -> line.points.all { it.valid() } && line.thickness.isFinite() &&
+            (line.svgPath == null || line.svgPath.parseSudokuPadLinePath() != null) } &&
         puzzle.arrows.all { arrow -> arrow.points.all { it.valid() } && arrow.pathCells.all { it.valid() } &&
             (arrow.circle?.valid() != false) && arrow.thickness.isFinite() && arrow.headLength.isFinite() } &&
         (puzzle.overlays + puzzle.underlays).all { it.center.valid() && it.width.isFinite() && it.height.isFinite() && it.thickness.isFinite() && (it.fontSize == null || (it.fontSize.isFinite() && it.fontSize > 0)) } &&

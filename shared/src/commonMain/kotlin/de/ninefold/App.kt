@@ -45,11 +45,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -842,7 +844,7 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
                 val x = BoardAxis(size.width, boxGap.toPx(), puzzle.size)
                 val y = BoardAxis(size.height, boxGap.toPx(), puzzle.size)
                 cellGridLines.forEach { line ->
-                    drawPuzzleLine(line, x.cellSize) { Offset(x.at(it.column), y.at(it.row)) }
+                    drawPuzzleLine(line, x.cellSize, puzzle.size) { Offset(x.at(it.column), y.at(it.row)) }
                 }
             }
             PenLayer(puzzle.size, cells, inset, boxGap, penPreview)
@@ -1108,7 +1110,23 @@ private fun DrawScope.drawConstraintLine(points: List<Offset>, color: Color, wid
     drawPath(path, color, style = Stroke(width, cap = StrokeCap.Round))
 }
 
-private fun DrawScope.drawPuzzleLine(line: PuzzleLine, cellSize: Float, at: (GridPoint) -> Offset) {
+private fun DrawScope.drawPuzzleLine(line: PuzzleLine, cellSize: Float, gridSize: Int, at: (GridPoint) -> Offset) {
+    if (line.svgPath != null) {
+        val path = line.svgPath.toSudokuPadLinePath() ?: return
+        val color = line.color.toComposeColor() ?: return
+        val width = (line.thickness * SUDOKUPAD_SVG_CELL_SIZE / 50.0).toFloat()
+        if (!width.isFinite() || width <= 0f) return
+        val origin = at(GridPoint(0.0, 0.0))
+        val extent = at(GridPoint(gridSize.toDouble(), gridSize.toDouble())) - origin
+        val svgSize = (gridSize * SUDOKUPAD_SVG_CELL_SIZE).toFloat()
+        withTransform({
+            translate(origin.x, origin.y)
+            scale(extent.x / svgSize, extent.y / svgSize, pivot = Offset.Zero)
+        }) {
+            drawPath(path, color, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        return
+    }
     val color = line.color.toComposeColor() ?: Color.Gray
     val width = (line.thickness / 50.0 * cellSize).toFloat().coerceAtLeast(2f)
     drawConstraintLine(line.points.map(at), color, width)
@@ -1163,7 +1181,7 @@ private fun BoxScope.PuzzleGraphics(
             return@Canvas
         }
         puzzle.underlays.filterNot { it in hiddenOverlays }.forEach(::overlay)
-        puzzle.lines.forEach { line -> if (!line.onCellGrid) drawPuzzleLine(line, cell, ::at) }
+        puzzle.lines.forEach { line -> if (!line.onCellGrid) drawPuzzleLine(line, cell, puzzle.size, ::at) }
         puzzle.arrows.forEach { arrow ->
             val baseColor = arrow.color.toComposeColor() ?: Color.Gray
             val color = if (arrow in fadedOutsideArrows) baseColor.copy(alpha = baseColor.alpha * .25f) else baseColor

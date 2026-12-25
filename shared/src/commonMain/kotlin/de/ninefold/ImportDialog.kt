@@ -129,7 +129,7 @@ internal fun ImportDialog(onDismiss: () -> Unit, onImport: (Puzzle) -> Unit) {
             try {
                 val puzzle = importPuzzleLink(link)
                 importedPuzzle = puzzle; grid = puzzle.givens; uncertain = emptySet()
-                if (!isPuzzleShareLink(link.trim()) && puzzle.lines.isNotEmpty()) showLineRules = true
+                if (!isPuzzleShareLink(link.trim()) && puzzle.lines.any { it.svgPath == null }) showLineRules = true
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { message = e.message ?: "Could not import this puzzle link." }
             finally { busy = false }
@@ -181,8 +181,8 @@ internal fun ImportDialog(onDismiss: () -> Unit, onImport: (Puzzle) -> Unit) {
                     if (importedPuzzle?.antiKnight == true) {
                         Text("Knight’s move rule imported: cells a chess knight’s move apart cannot contain the same digit.")
                     }
-                    if (reviewedLines.isNotEmpty()) {
-                        val unspecified = reviewedLines.count { it.rule == LineRule.Unspecified }
+                    if (reviewedLines.any { it.svgPath == null }) {
+                        val unspecified = reviewedLines.count { it.svgPath == null && it.rule == LineRule.Unspecified }
                         OutlinedButton({ showLineRules = true }) {
                             Text(if (unspecified == 0) "Review line rules" else "Assign line rules ($unspecified display only)")
                         }
@@ -286,6 +286,7 @@ private fun LineRulesDialog(lines: List<PuzzleLine>, onSave: (List<PuzzleLine>) 
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("SudokuPad stores many custom lines as styled graphics. Choose a rule only when the puzzle instructions make its meaning clear.", fontSize = 13.sp)
             edited.forEachIndexed { index, line ->
+                if (line.svgPath != null) return@forEachIndexed
                 var expanded by remember(index) { mutableStateOf(false) }
                 Box {
                     OutlinedButton({ expanded = true }, Modifier.fillMaxWidth()) {
