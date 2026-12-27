@@ -461,7 +461,7 @@ internal fun SudokuApp(
             }
         }
         false
-    }.focusable().edgeSwipeBack(respectConsumedPress = penActive) { back() }.background(Paper)) {
+    }.focusable().edgeSwipeBack { back() }.background(Paper)) {
         val compact = maxWidth <= maxHeight - 52.dp
         val landscapePhone = !compact && maxHeight < 600.dp
         if (textFieldActive) {

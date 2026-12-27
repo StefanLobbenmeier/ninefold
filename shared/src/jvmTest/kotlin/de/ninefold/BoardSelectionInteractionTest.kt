@@ -179,6 +179,18 @@ class BoardSelectionInteractionTest {
         assertSelection(2 to 2)
     }
 
+    @Test fun dragFromLeftEdgeSelectsCellsWithoutGoingBack() {
+        var browsed = false
+        openPlayer(compact = true, onBrowse = { browsed = true })
+        val firstCell = cell(1, 1).fetchSemanticsNode().boundsInRoot
+        val lastCell = cell(1, 5).fetchSemanticsNode().boundsInRoot
+        compose.onRoot().performTouchInput {
+            swipe(Offset(firstCell.left + 1f, firstCell.center.y), lastCell.center)
+        }
+        assertSelection(1 to 1, 1 to 2, 1 to 3, 1 to 4, 1 to 5)
+        compose.runOnIdle { assertEquals(false, browsed) }
+    }
+
     @Test fun smallGridSupportsLastCellInputDraggingAndKeyboardWrap() {
         openPlayer(size = 6)
         assertEquals(36, compose.onAllNodes(hasContentDescription("Row ", substring = true)).fetchSemanticsNodes().size)
