@@ -945,13 +945,17 @@ internal fun SudokuBoard(puzzle: Puzzle, cells: List<CellState>, selected: Set<C
             }
                 } } }
                 CageOverlay(puzzle, boxGap, litCells)
-                // Paint totals after the cage borders so the backing softens the dashes beneath them.
+                // Paint labels after the cage borders so the backing softens the dashes beneath them.
                 BoardCells(puzzle, boxGap) { repeat(puzzle.size) { row -> repeat(puzzle.size) { column ->
                     val position = CellPosition(row, column)
-                    val cage = puzzle.cages.firstOrNull { !it.hidden && it.total != null && position == it.cells.minByOrNull { cell -> cell.index(puzzle.size) } }
+                    val label = puzzle.cages.firstNotNullOfOrNull { cage ->
+                        cage.displayLabel?.takeIf {
+                            !cage.hidden && position == cage.cells.minByOrNull { cell -> cell.index(puzzle.size) }
+                        }
+                    }
                     Box(Modifier.fillMaxSize()) {
-                        if (cage != null && position in litCells) Text(
-                            cage.total.toString(),
+                        if (label != null && position in litCells) Text(
+                            label,
                             Modifier.align(Alignment.TopStart)
                                 .padding(start = 3.dp, top = 1.dp)
                                 .background(Color.White.copy(alpha = .9f), RoundedCornerShape(1.dp))

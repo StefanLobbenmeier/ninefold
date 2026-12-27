@@ -29,7 +29,11 @@ data class KillerCage(
     val ruleTotal: Int? = null,
     /** Hidden source cages still enforce constraints, but have no border or printed total. */
     val hidden: Boolean = false,
-)
+    /** Label on a graphical cage, independent of its validation rules. */
+    val label: String? = null,
+) {
+    val displayLabel: String? get() = label ?: total?.toString()
+}
 @Serializable
 data class FogLink(val triggers: Set<CellPosition>, val cells: Set<CellPosition>)
 @Serializable
