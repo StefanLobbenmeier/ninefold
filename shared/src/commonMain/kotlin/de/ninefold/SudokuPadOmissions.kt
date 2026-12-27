@@ -21,15 +21,16 @@ internal fun sudokuPadOmissions(root: JsonObject, fpuzzles: Boolean, puzzle: Puz
         obj.forEach { (key, value) -> if (key !in known && meaningful(value)) report("$path.$key", "Source property is not imported.") }
     }
     val metadata = "title author rules ruleset solution antiking antiknight video videoUrl videos successMessage msgcorrect bgimage bgimageopacity bgimagetarget"
-    fields(root, "$", "$metadata id size regions cellSize cells grid metadata cages killercage lines line arrows arrow overlays underlays foglight triggereffect solution thermometer palindrome circle rectangle difference ratio xv even odd littlekillersum quadruple maximum diagonal+ diagonal-")
+    val fpuzzlesOnly = listOf("cage", "text", "thermometer", "palindrome", "circle", "rectangle", "difference", "ratio", "xv", "even", "odd", "littlekillersum", "quadruple", "maximum")
+    fields(root, "$", "$metadata id size regions cellSize cells grid metadata cages killercage lines line arrows arrow overlays underlays foglight triggereffect diagonal+ diagonal- ${fpuzzlesOnly.joinToString(" ")}")
     (root["metadata"] as? JsonObject)?.let { fields(it, "$.metadata", metadata) }
-    val graphicalArrays = listOf("cages", "killercage", "lines", "line", "arrows", "arrow", "overlays", "underlays", "foglight", "triggereffect", "thermometer", "palindrome", "circle", "rectangle", "difference", "ratio", "xv", "even", "odd", "littlekillersum", "quadruple", "maximum")
+    val graphicalArrays = listOf("cages", "killercage", "lines", "line", "arrows", "arrow", "overlays", "underlays", "foglight", "triggereffect") + fpuzzlesOnly
     graphicalArrays.forEach { key ->
         root[key]?.takeIf { meaningful(it) && it !is JsonArray }?.let {
             report("$.$key", "Expected an array; source content is not parsed.")
         }
     }
-    if (!fpuzzles) for (key in listOf("thermometer", "palindrome", "circle", "rectangle", "difference", "ratio", "xv", "even", "odd", "littlekillersum", "quadruple", "maximum")) {
+    if (!fpuzzles) for (key in fpuzzlesOnly) {
         if (meaningful(root[key] ?: JsonNull)) report("$.$key", "This source feature is only parsed in f-puzzles format.")
     }
     val sourceMetadata = root["metadata"] as? JsonObject
@@ -113,8 +114,20 @@ internal fun sudokuPadOmissions(root: JsonObject, fpuzzles: Boolean, puzzle: Puz
             if (value.isNotBlank() && value.toIntOrNull() == null) report("$path.value", "Non-numeric cage label and cage are dropped.")
         }
     }
-    if (puzzle.cages.any { !it.hidden && it.total == null && it.ruleTotal == null })
-        report("$.rules", "Unlabelled cages preserve geometry and uniqueness only; additional cage rules require manual review in special rules.", "validation")
+    if (fpuzzles) {
+        objects("cage", "cells value hidden") { obj, path ->
+            if (parseFpuzzlesGraphicalCage(obj, puzzle.size) == null)
+                report(path, "Graphical cage has no usable outline or uses a reserved label.")
+            else points(obj["cells"], "$path.cells", 1)
+        }
+        objects("text", "cell cells value fontC size angle") { obj, path ->
+            if (parseFpuzzlesText(obj) == null) report(path, "Text has no usable center or value and is dropped.")
+        }
+        if ((root["cage"] as? JsonArray).orEmpty().any { parseFpuzzlesGraphicalCage(it, puzzle.size) != null })
+            report("$.cage", "Graphical cage borders and labels are display only.", "validation")
+    }
+    if (puzzle.cages.any { !it.hidden && it.displayLabel == null && it.ruleTotal == null })
+        report("$.rules", "Unlabelled cages preserve geometry and any uniqueness rule; additional cage rules require manual review in special rules.", "validation")
     objects("triggereffect", "trigger effect") { obj, path ->
         val trigger = obj["trigger"] as? JsonObject
         val effect = obj["effect"] as? JsonObject

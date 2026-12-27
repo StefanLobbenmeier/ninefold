@@ -8,6 +8,7 @@ import io.ktor.http.isSuccess
 import kotlinx.serialization.json.*
 import kotlin.math.abs
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
 internal const val SUDOKUPAD_DEFAULT_RULES = "No rules provided for this puzzle. Please check with the associated CTC video, or enquire with the source of the puzzle."
 internal const val SUDOKUPAD_CELL_GRID_TARGET = "cell-grids"
@@ -276,7 +277,8 @@ private fun puzzleFromJson(root: JsonObject, fpuzzles: Boolean, sourceUrl: Strin
             raw.filter { it.cellSymbolOrNull() != null }.uppercase().takeIf { it.length == size * size }
                 ?: raw.filter(Char::isDigit).takeIf { it.length == size * size }
         },
-        cages = cages,
+        cages = cages + if (fpuzzles) root.array("cage").orEmpty().mapNotNull { parseFpuzzlesGraphicalCage(it, size) }
+            else emptyList(),
         rules = rules,
         antiKing = metadata.boolean("antiking") ?: root.boolean("antiking") ?: false,
         antiKnight = metadata.boolean("antiknight") ?: root.boolean("antiknight") ?: false,
@@ -529,13 +531,43 @@ private fun List<PuzzleLine>.withImportedDiagonals(root: JsonObject, size: Int):
     return lines
 }
 
+internal fun parseFpuzzlesGraphicalCage(element: JsonElement, size: Int): KillerCage? {
+    val cage = element as? JsonObject ?: return null
+    val label = cage.string("value")?.takeUnless(String::isBlank)
+    // These are reserved for fog or metadata rather than printed cage labels.
+    if (label in setOf("FOW", "FOGLIGHT") || label?.contains(Regex("^[a-z]+: ")) == true) return null
+    val cells = cage.array("cells").orEmpty().mapNotNull(::parseCell)
+        .filter { it.row in 0 until size && it.column in 0 until size }.toSet()
+    if (cells.isEmpty()) return null
+    return KillerCage(total = null, cells = cells, unique = false, hidden = cage.boolean("hidden") == true, label = label)
+}
+
+private fun fpuzzlesOverlayCenter(part: JsonObject): GridPoint? {
+    part["cell"]?.let(::parsePoint)?.let { return it }
+    val cells = part.array("cells").orEmpty().mapNotNull(::parseCell)
+    if (cells.isEmpty()) return null
+    return GridPoint(cells.map { it.row + .5 }.average(), cells.map { it.column + .5 }.average())
+}
+
+internal fun parseFpuzzlesText(element: JsonElement): PuzzleOverlay? {
+    val part = element as? JsonObject ?: return null
+    val center = fpuzzlesOverlayCenter(part) ?: return null
+    val text = part.string("value")?.takeUnless(String::isEmpty) ?: return null
+    val size = part.double("size")?.takeIf { it.isFinite() && it > 0 } ?: 1.0
+    return PuzzleOverlay(
+        center = center, width = .25, height = .25, textColor = part.string("fontC"), text = text,
+        fontSize = (32 * size).roundToInt() / SUDOKUPAD_SVG_CELL_SIZE,
+        angle = part.double("angle") ?: 0.0,
+    )
+}
+
 private fun parseFpuzzlesOverlays(root: JsonObject): List<PuzzleOverlay> = buildList {
     // Decorative shapes may sit between two cells or at a four-cell intersection.
     for (feature in listOf("circle", "rectangle")) root.array(feature).orEmpty().forEach { element ->
         val shape = element.jsonObject
-        val cells = shape.array("cells").orEmpty().mapNotNull(::parseCell)
-        if (cells.isNotEmpty()) add(PuzzleOverlay(
-            center = GridPoint(cells.map { it.row + .5 }.average(), cells.map { it.column + .5 }.average()),
+        val center = fpuzzlesOverlayCenter(shape) ?: return@forEach
+        add(PuzzleOverlay(
+            center = center,
             width = shape.double("width") ?: .5,
             height = shape.double("height") ?: .5,
             backgroundColor = shape.string("baseC") ?: "#FFFFFF",
@@ -566,6 +598,7 @@ private fun parseFpuzzlesOverlays(root: JsonObject): List<PuzzleOverlay> = build
             add(PuzzleOverlay(GridPoint(cell.row + .5, cell.column + .5), .8, .8, "#FFFFFF", "#999999", rounded = true))
         }
     }
+    root.array("text").orEmpty().mapNotNullTo(this, ::parseFpuzzlesText)
 }
 
 internal fun parseFpuzzlesMaximum(element: JsonElement, size: Int): CellPosition? =

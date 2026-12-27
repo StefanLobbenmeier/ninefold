@@ -209,6 +209,44 @@ class SudokuPadImportTest {
         assertTrue(puzzle.overlays.single { it.text == null }.isKropkiDot())
     }
 
+    @Test fun importsFpuzzlesGraphicalCagesAndXVText() {
+        val puzzle = parseSudokuPadPayload(SudokuFixtures.fpuzzlesPayload(properties = """
+            "cage":[
+                {"cells":["R1C1","R4C4"],"value":"-2"},
+                {"cells":["R3C4","R3C5"],"value":0},
+                {"cells":["R5C5","R5C6"]}
+            ],
+            "killercage":[{"cells":["R8C8","R8C9"],"value":7}],
+            "rectangle":[{"cells":["R2C3","R2C2"],"baseC":"#FFFFFF","outlineC":"#000000","width":0.5,"height":0.5}],
+            "text":[
+                {"cells":["R2C2","R2C3"],"value":"x","size":0.75,"fontC":"#000000"},
+                {"cells":["R6C1","R7C1"],"value":"v"}
+            ]
+        """.trimIndent()))
+
+        assertEquals(listOf("7", "-2", "0", null), puzzle.cages.map { it.displayLabel })
+        assertEquals(setOf(CellPosition(0, 0), CellPosition(3, 3)), puzzle.cages[1].cells)
+        assertEquals(listOf(7, null, null, null), puzzle.cages.map { it.total })
+        assertEquals(listOf(true, false, false, false), puzzle.cages.map { it.unique })
+
+        val (rectangle, x, v) = puzzle.overlays
+        assertEquals(GridPoint(1.5, 2.0), x.center)
+        assertEquals(rectangle.center, x.center)
+        assertEquals(.375, x.fontSize)
+        assertEquals("#000000", x.textColor)
+        assertEquals(GridPoint(6.0, .5), v.center)
+        assertEquals(listOf("x", "v"), listOf(x.text, v.text))
+        assertEquals(listOf(10, 5), listOf(x.edgeSum(), v.edgeSum()))
+
+        val cells = puzzle.startingCells().toMutableList()
+        for ((cell, value) in mapOf(0 to 6, 30 to 6, 21 to 2, 22 to 3, 10 to 1, 11 to 2, 45 to 2, 54 to 4)) {
+            cells[cell] = CellState(value = value)
+        }
+        assertEquals(setOf(10, 11, 45, 54), checkSudokuRules(puzzle, cells).cells)
+        assertTrue(puzzle.importOmissions.none { it.kind == "ignored" })
+        assertEquals(puzzle, puzzleFromShareLink(puzzleShareLink(puzzle)))
+    }
+
     @Test fun importsFpuzzlesCircleArtworkBetweenCellsAndAtIntersections() {
         val puzzle = parseSudokuPadPayload(SudokuFixtures.fpuzzlesPayload(properties = """"circle":[
             {"cells":["R1C1","R1C2"],"baseC":"#FFFFFF","outlineC":"#000000","width":0.35,"height":0.35},
