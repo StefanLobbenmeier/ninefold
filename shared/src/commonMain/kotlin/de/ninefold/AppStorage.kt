@@ -80,7 +80,7 @@ internal class GameRepository(
         val payload = storage.read("ninefold.game.$id.v1") ?: return@runCatching null
         val game = json.decodeFromString<SavedGame>(payload)
         if (json.parseToJsonElement(payload).jsonObject["historyEncoding"] == null) legacyGames += id
-        if (game.puzzle.sourceUrl != null) game.copy(puzzle = game.puzzle.withImportedSlowThermometers()) else game
+        if (game.puzzle.sourceUrl != null) game.copy(puzzle = game.puzzle.withImportedThermometers()) else game
     }.getOrNull()
     var storageError by mutableStateOf<String?>(null)
         private set
@@ -275,7 +275,7 @@ internal class GameRepository(
     fun saveElapsed(puzzle: Puzzle, seconds: Long) { write("timer.${puzzle.storageId()}", seconds) }
     fun cachedPuzzle(entry: SudokuIndexEntry): Puzzle? = puzzles[entry.puzzleUrl]
         ?: games[entry.puzzleUrl]?.puzzle
-        ?: read<Puzzle>("puzzle.${entry.puzzleUrl}")?.withImportedSlowThermometers()
+        ?: read<Puzzle>("puzzle.${entry.puzzleUrl}")?.withImportedThermometers()
             ?.also { puzzles[entry.puzzleUrl] = it }
 
     suspend fun reimportPuzzle(
