@@ -322,13 +322,19 @@ internal fun parseFpuzzlesQuadruple(element: JsonElement, size: Int): QuadrupleC
 private fun quadrupleText(digits: List<Int>): String =
     digits.chunked(2).joinToString("\n") { it.joinToString(" ") }
 
+private val surroundingCircleRule = Regex(
+    """\bdigits in (?:[\w-]+ )*circles must appear (?:at least once )?in (?:the )?(?:four surrounding|surrounding four) cells\b""",
+    RegexOption.IGNORE_CASE,
+)
+
 /** Some exporters split a quadruple into a circle and one tiny overlay per digit. */
 private fun importQuadruples(overlays: List<PuzzleOverlay>, rules: String, size: Int): Pair<List<PuzzleOverlay>, List<QuadrupleClue>> {
     val describesCornerCircles = rules.contains("corner circles", ignoreCase = true) &&
         rules.contains("surrounding four cells", ignoreCase = true)
     val describesIntersectionCircles = rules.contains("circles at the intersection of four cells", ignoreCase = true) &&
         rules.contains("surrounding cells", ignoreCase = true)
-    if (!rules.contains("quadruple", ignoreCase = true) && !describesCornerCircles && !describesIntersectionCircles)
+    if (!rules.contains("quadruple", ignoreCase = true) && !describesCornerCircles &&
+        !describesIntersectionCircles && !surroundingCircleRule.containsMatchIn(rules))
         return overlays to emptyList()
     val labels = mutableSetOf<PuzzleOverlay>()
     val replacements = mutableMapOf<PuzzleOverlay, PuzzleOverlay>()
