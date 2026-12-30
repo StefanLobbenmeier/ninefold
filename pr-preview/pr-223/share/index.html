@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Open shared puzzle in Ninefold</title>
+    <script>
+        const app = new URL(location.href);
+        app.pathname = app.pathname.replace(/share(?:\/index\.html|\/)?$/, '');
+        location.replace(app.href);
+    </script>
+</head>
+<body>
+    <noscript>Enable JavaScript to open the shared puzzle in Ninefold.</noscript>
+</body>
+</html>
