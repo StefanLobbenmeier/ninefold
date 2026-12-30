@@ -61,7 +61,7 @@ internal fun parseSudokuPadPayload(payload: String, sourceUrl: String? = null): 
     val decoded = if (encoded.startsWith("{") || encoded.startsWith("[")) encoded
         else lzStringDecompressFromBase64(percentDecode(encoded))
     val root = parsePackedJson(decoded)
-    return puzzleFromJson(root, format == "fpuz", sourceUrl).withImportedSlowThermometers().let { puzzle ->
+    return puzzleFromJson(root, format == "fpuz", sourceUrl).withImportedThermometers().let { puzzle ->
         puzzle.copy(importOmissions = sudokuPadOmissions(root, format == "fpuz", puzzle))
     }
 }
@@ -439,26 +439,36 @@ private val slowThermometerInstruction = Regex(
     RegexOption.IGNORE_CASE,
 )
 
-/** Convert explicit slow-thermo rules and matching SudokuPad artwork into typed clues. */
-internal fun Puzzle.withImportedSlowThermometers(): Puzzle {
-    if (!slowThermometerInstruction.matches(rules.joinToString(" ").trim())) return this
+private val thermometerInstruction = Regex(
+    """(?:^|[.!?]\s+)Digits along a thermometer increase from the bulb end\.""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** Convert explicit thermometer rules and matching SudokuPad artwork into typed clues. */
+internal fun Puzzle.withImportedThermometers(): Puzzle {
+    val instructions = rules.joinToString(" ").trim()
+    val rule = when {
+        slowThermometerInstruction.matches(instructions) -> LineRule.SlowThermometer
+        thermometerInstruction.containsMatchIn(instructions) -> LineRule.Thermometer
+        else -> return this
+    }
     val bulbs = (overlays + underlays).filter {
         it.rounded && it.text.isNullOrBlank() && it.width == it.height && it.width in .5..1.0
     }
     if (bulbs.isEmpty()) return this
     val typedLines = lines.map { line ->
         if (line.rule != LineRule.Unspecified) return@map line
-        val path = line.slowThermometerPath(bulbs, size) ?: return@map line
+        val path = line.importedThermometerPath(bulbs, size) ?: return@map line
         line.copy(
             points = path.map { GridPoint(it.row + .5, it.column + .5) },
-            rule = LineRule.SlowThermometer,
+            rule = rule,
             drawThermometerBulb = false,
         )
     }
     return if (typedLines == lines) this else copy(lines = typedLines)
 }
 
-private fun PuzzleLine.slowThermometerPath(bulbs: List<PuzzleOverlay>, size: Int): List<CellPosition>? {
+private fun PuzzleLine.importedThermometerPath(bulbs: List<PuzzleOverlay>, size: Int): List<CellPosition>? {
     if (points.any {
         val cell = it.cellPositionOrNull(size)
         cell == null || it != GridPoint(cell.row + .5, cell.column + .5)

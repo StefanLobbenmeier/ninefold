@@ -31,6 +31,7 @@ internal class SudokuRule(
     private val allDifferent: Boolean = false,
     private val fillFromPlacedDigit: Boolean = false,
     private val useCentreNotes: Boolean = false,
+    private val useCornerNotes: Boolean = false,
     private val dragPath: List<CellPosition>? = null,
     private val numeric: Boolean = false,
     private val requiresVisibleGroup: Boolean = false,
@@ -75,7 +76,9 @@ internal class SudokuRule(
         if (useCentreNotes) {
             val (source, state) = sources.entries.single()
             val placed = state.value
-            val candidates = placed?.let(::setOf) ?: state.centreNotes
+            val candidates = placed?.let(::setOf) ?: state.centreNotes.ifEmpty {
+                if (useCornerNotes) state.cornerNotes else emptySet()
+            }
             if (candidates.isEmpty() || candidates.any { it !in digits }) return null
             return DragRule(
                 rejects = { digit ->
@@ -130,10 +133,11 @@ private fun numericPair(
     second: CellPosition,
     path: List<CellPosition>? = null,
     fillFromPlacedDigit: Boolean = false,
+    useCornerNotes: Boolean = false,
     compatible: (Int, Int) -> Boolean,
 ) = SudokuRule(
     listOf(first, second), numeric = true, dragPath = path,
-    useCentreNotes = true, fillFromPlacedDigit = fillFromPlacedDigit,
+    useCentreNotes = true, useCornerNotes = useCornerNotes, fillFromPlacedDigit = fillFromPlacedDigit,
 ) { (firstValue, secondValue) ->
     if (firstValue != null && secondValue != null && !compatible(firstValue, secondValue))
         listOf(0, 1) else emptyList()
@@ -252,7 +256,9 @@ internal fun Puzzle.buildSudokuRules(includeSpecialRules: Boolean): List<SudokuR
                         })
                         for (end in start + 1 until path.size) {
                             val rise = rises[start][end - start]
-                            add(numericPair(position, path[end], path.subList(start, end + 1)) { a, b -> b - a >= rise })
+                            add(numericPair(position, path[end], path.subList(start, end + 1), useCornerNotes = true) { a, b ->
+                                b - a >= rise
+                            })
                         }
                     }
                 }

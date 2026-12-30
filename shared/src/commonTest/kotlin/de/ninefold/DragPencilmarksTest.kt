@@ -155,6 +155,39 @@ class DragPencilmarksTest {
         assertEquals(listOf(1, 2, 3), drag(up, c, b, a, puzzle = puzzle).take(3).map { it.value })
     }
 
+    @Test fun twoDragsTrimAllCandidatesOnAnImportedThermometer() {
+        val puzzle = parseSudokuPadPayload(SudokuFixtures.sudokuPadPayload(properties = """
+            "metadata":{"rules":"Normal sudoku rules apply. Digits along a thermometer increase from the bulb end. Other clues are decorative."},
+            "lines":[{"wayPoints":[[1.5,2.5],[1.5,0.5],[0.5,0.5]],"color":"#cccf","thickness":19.2}],
+            "underlays":[{"center":[0.5,0.5],"width":0.8,"height":0.8,"rounded":true,"backgroundColor":"#cccf"}]
+        """.trimIndent()))
+        val path = listOf(a, CellPosition(1, 0), CellPosition(1, 1), CellPosition(1, 2))
+        val line = puzzle.lines.single()
+        assertEquals(LineRule.Thermometer, line.rule)
+        assertEquals(path, line.points.map { it.cellPositionOrNull(puzzle.size) })
+        assertEquals(false, line.drawThermometerBulb)
+
+        fun sweep(cells: List<CellState>, traversal: List<CellPosition>) =
+            (2..traversal.size).fold(cells) { updated, count ->
+                val visited = traversal.take(count)
+                clearDraggedPencilmarks(puzzle, updated, visited, visited.toSet(), targets = setOf(visited.last()))
+            }
+
+        for (mode in listOf(InputMode.Centre, InputMode.Corner)) {
+            val cells = (1..9).fold(puzzle.startingCells()) { cells, digit ->
+                applyInput(cells, path.toSet(), mode, digit)
+            }
+            fun marks(cells: List<CellState>) = path.map { position ->
+                val cell = cells[position.index]
+                if (mode == InputMode.Centre) cell.centreNotes else cell.cornerNotes
+            }
+            val up = sweep(cells, path)
+            assertEquals(path.indices.map { (it + 1..9).toSet() }, marks(up), mode.name)
+            val down = sweep(up, path.asReversed())
+            assertEquals(path.indices.map { (it + 1..it + 6).toSet() }, marks(down), mode.name)
+        }
+    }
+
     @Test fun slowThermometerCanStayEqualThenRiseAgain() {
         val middle = CellPosition(1, 1)
         val tip = CellPosition(2, 2)
