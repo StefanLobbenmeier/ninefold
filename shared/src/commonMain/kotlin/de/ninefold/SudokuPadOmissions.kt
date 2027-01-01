@@ -100,7 +100,10 @@ internal fun sudokuPadOmissions(root: JsonObject, fpuzzles: Boolean, puzzle: Puz
             if ((obj["d"] as? JsonPrimitive)?.contentOrNull?.parseSudokuPadLinePath() == null)
                 report("$path.d", "SVG line path cannot be parsed.", "partial")
         } else points(obj["wayPoints"], "$path.wayPoints", 2)
-        if (fpuzzles && key == "arrow" && ((obj["cells"] as? JsonArray)?.size ?: 0) > 1) report("$path.cells", "Only the first arrow bulb cell is used for validation.", "validation")
+        if (fpuzzles && key in listOf("arrows", "arrow") && ((obj["cells"] as? JsonArray)?.size ?: 0) > 1 &&
+            fpuzzlesArrowPillCells(obj, puzzle.size).isEmpty()) {
+            report("$path.cells", "Arrow pill cells must form a contiguous row or column for validation.", "validation")
+        }
     }
     for (key in listOf("cages", "killercage")) objects(key, "cells value unique hidden") { obj, path ->
         val value = (obj["value"] as? JsonPrimitive)?.content.orEmpty()

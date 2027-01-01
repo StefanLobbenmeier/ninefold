@@ -62,7 +62,10 @@ data class PuzzleLine(
 data class PuzzleArrow(
     val points: List<GridPoint>, val color: String = "#777777", val thickness: Double = 3.0,
     val headLength: Double = .3, val circle: CellPosition? = null, val pathCells: List<CellPosition> = emptyList(),
-)
+    val pillCells: List<CellPosition> = emptyList(),
+) {
+    internal fun bulbCells(): List<CellPosition> = pillCells.ifEmpty { listOfNotNull(circle) }
+}
 @Serializable
 data class PuzzleOverlay(
     val center: GridPoint, val width: Double = .3, val height: Double = .3,

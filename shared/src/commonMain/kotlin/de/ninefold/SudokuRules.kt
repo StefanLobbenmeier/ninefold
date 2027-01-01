@@ -223,11 +223,15 @@ internal fun Puzzle.buildSudokuRules(includeSpecialRules: Boolean): List<SudokuR
     }
 
     for (arrow in arrows) {
-        val circle = arrow.circle ?: continue
-        val shaft = arrow.pathCells.filter { it != circle }.distinct()
+        val bulb = arrow.bulbCells()
+        if (bulb.isEmpty()) continue
+        val shaft = arrow.pathCells.filterNot { it in bulb }.distinct()
         if (shaft.isEmpty()) continue
-        addRule(numericGroup(listOf(circle) + shaft) { values ->
-            values.all { it != null } && values.drop(1).filterNotNull().sum() != values.first()
+        addRule(numericGroup(bulb + shaft) { values ->
+            if (values.any { it == null }) return@numericGroup false
+            val digits = values.filterNotNull()
+            val total = digits.take(bulb.size).fold(0L) { number, digit -> number * 10 + digit }
+            digits.drop(bulb.size).sum().toLong() != total
         })
     }
 
