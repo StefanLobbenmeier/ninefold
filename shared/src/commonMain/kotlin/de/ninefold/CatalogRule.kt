@@ -23,7 +23,7 @@ internal fun Puzzle.catalogRules(): Set<CatalogRule> = buildSet {
     addIf(CatalogRule.Thermometers, lineRules.any { it.isThermometer } || mentions("""\bthermometers?\b"""))
     addIf(CatalogRule.RegionSumLines, LineRule.RegionSum in lineRules || mentions("""\bregion[- ]sum lines?\b"""))
     addIf(CatalogRule.Palindromes, LineRule.Palindrome in lineRules || mentions("""\bpalindromes?\b"""))
-    addIf(CatalogRule.Arrows, arrows.any { it.circle != null && it.pathCells.isNotEmpty() })
+    addIf(CatalogRule.Arrows, arrows.any { it.bulbCells().isNotEmpty() && it.pathCells.isNotEmpty() })
     addIf(CatalogRule.Kropki, edgeMarks.any { it.isKropkiDot() })
     addIf(CatalogRule.AntiKnight, antiKnight)
     addIf(CatalogRule.AntiKing, antiKing)

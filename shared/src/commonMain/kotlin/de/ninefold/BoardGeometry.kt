@@ -75,7 +75,7 @@ internal fun PuzzleOverlay.isOutsideTextClue(size: Int = 9): Boolean = !text.isN
 
 /** All shaft points must stay outside the grid, including diagonal arrows ending on its edge. */
 internal fun PuzzleArrow.isOutsideClue(size: Int): Boolean = points.size >= 2 &&
-    circle == null && pathCells.isEmpty() && points.all {
+    circle == null && pillCells.isEmpty() && pathCells.isEmpty() && points.all {
         it.row <= 0 || it.row >= size || it.column <= 0 || it.column >= size
     } && points.any {
         it.row < 0 || it.row > size || it.column < 0 || it.column > size

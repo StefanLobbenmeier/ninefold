@@ -230,7 +230,7 @@ private fun puzzleFromJson(root: JsonObject, fpuzzles: Boolean, sourceUrl: Strin
     }.toSet() else emptySet()
     val lines = parseLines(root, fpuzzles).withImportedDiagonals(root, size) + maximumChevrons(maxima, size)
     val littleKillers = if (fpuzzles) parseFpuzzlesLittleKillers(root, size) else emptyList()
-    val rawOverlays = littleKillers.map { PuzzleOverlay(it.position, .6, .6, text = it.value.toString()) } + root.array("overlays").orEmpty().mapNotNull { parseOverlay(it, root.double("cellSize") ?: 50.0) } + if (fpuzzles) parseFpuzzlesOverlays(root) else emptyList()
+    val rawOverlays = littleKillers.map { PuzzleOverlay(it.position, .6, .6, text = it.value.toString()) } + root.array("overlays").orEmpty().mapNotNull { parseOverlay(it, root.double("cellSize") ?: 50.0) } + if (fpuzzles) parseFpuzzlesOverlays(root, size) else emptyList()
     val (importedOverlays, graphicalQuadruples) = importQuadruples(rawOverlays, rulesText, size)
     val nativeQuadruples = if (fpuzzles) root.array("quadruple").orEmpty().mapNotNull {
         parseFpuzzlesQuadruple(it, size)
@@ -577,7 +577,7 @@ internal fun parseFpuzzlesText(element: JsonElement): PuzzleOverlay? {
     )
 }
 
-private fun parseFpuzzlesOverlays(root: JsonObject): List<PuzzleOverlay> = buildList {
+private fun parseFpuzzlesOverlays(root: JsonObject, size: Int): List<PuzzleOverlay> = buildList {
     // Decorative shapes may sit between two cells or at a four-cell intersection.
     for (feature in listOf("circle", "rectangle")) root.array(feature).orEmpty().forEach { element ->
         val shape = element.jsonObject
@@ -609,9 +609,19 @@ private fun parseFpuzzlesOverlays(root: JsonObject): List<PuzzleOverlay> = build
     pairMarks("difference", "#FFFFFF", "#000000")
     pairMarks("ratio", "#000000", null)
     pairMarks("xv", "#FFFFFF", "#000000")
-    root.array("arrow").orEmpty().forEach { element ->
-        element.jsonObject.array("cells").orEmpty().mapNotNull(::parseCell).forEach { cell ->
-            add(PuzzleOverlay(GridPoint(cell.row + .5, cell.column + .5), .8, .8, "#FFFFFF", "#999999", rounded = true))
+    for (element in (root.array("arrows") ?: root.array("arrow")).orEmpty()) {
+        val arrow = element.jsonObject
+        val pill = fpuzzlesArrowPillCells(arrow, size)
+        if (pill.isNotEmpty()) {
+            val first = pill.first()
+            val last = pill.last()
+            val center = GridPoint((first.row + last.row + 1) / 2.0, (first.column + last.column + 1) / 2.0)
+            add(PuzzleOverlay(center, last.column - first.column + .8, last.row - first.row + .8,
+                "#FFFFFF", "#999999", rounded = true))
+        } else {
+            for (cell in arrow.array("cells").orEmpty().mapNotNull(::parseCell)) {
+                add(PuzzleOverlay(GridPoint(cell.row + .5, cell.column + .5), .8, .8, "#FFFFFF", "#999999", rounded = true))
+            }
         }
     }
     root.array("text").orEmpty().mapNotNullTo(this, ::parseFpuzzlesText)
@@ -645,16 +655,32 @@ private fun parseFpuzzlesCellShading(root: JsonObject): List<PuzzleOverlay> = bu
     } }
 }
 
+internal fun fpuzzlesArrowPillCells(arrow: JsonObject, size: Int): List<CellPosition> {
+    val source = arrow.array("cells").orEmpty()
+    val cells = source.mapNotNull(::parseCell).sortedWith(compareBy({ it.row }, { it.column }))
+    if (cells.size < 2 || cells.size != source.size ||
+        cells.any { it.row !in 0 until size || it.column !in 0 until size }) return emptyList()
+    val first = cells.first()
+    val last = cells.last()
+    val horizontal = first.row == last.row && cells.withIndex().all { (index, cell) -> cell.column == first.column + index }
+    val vertical = first.column == last.column && cells.withIndex().all { (index, cell) ->
+        cell.column == first.column && cell.row == first.row + index
+    }
+    return if (horizontal || vertical) cells else emptyList()
+}
+
 private fun parseArrows(root: JsonObject, fpuzzles: Boolean, overlays: List<PuzzleOverlay>, size: Int): List<PuzzleArrow> {
     val source = root.array("arrows") ?: root.array("arrow") ?: JsonArray(emptyList())
     return source.flatMap { element ->
         val arrow = element.jsonObject
         if (fpuzzles && arrow.array("lines") != null) {
-            val circleCells = arrow.array("cells").orEmpty().mapNotNull(::parseCell)
+            val circle = arrow.array("cells")?.singleOrNull()?.let(::parseCell)
+                ?.takeIf { it.row in 0 until size && it.column in 0 until size }
+            val pillCells = fpuzzlesArrowPillCells(arrow, size)
             arrow.array("lines").orEmpty().mapNotNull { line ->
                 val points = line.jsonArray.mapNotNull(::parsePoint)
                 points.takeIf { it.size > 1 }?.let {
-                    PuzzleArrow(it, circle = circleCells.firstOrNull(), pathCells = gridPathCells(points, size).distinct())
+                    PuzzleArrow(it, circle = circle, pathCells = gridPathCells(points, size).distinct(), pillCells = pillCells)
                 }
             }
         } else {
