@@ -226,6 +226,32 @@ class DragPencilmarksTest {
         assertEquals(LineRule.Unspecified, artworkOnly.lines.single().rule)
     }
 
+    @Test fun draggingAnImportedGermanWhisperKeepsCandidatesFiveOrMoreApart() {
+        val payload = SudokuFixtures.sudokuPadPayload(properties = """
+            "metadata":{"rules":"Normal sudoku rules apply. Adjacent digits on a green line differ by at least 5."},
+            "lines":[
+                {"wayPoints":[[0.5,0.5],[0.5,2.5],[1.5,3.5]],"color":"#67F067FF","thickness":9.6},
+                {"wayPoints":[[3.5,3.5],[3.5,4.5]],"color":"#AA00AA","thickness":9.6}
+            ]
+        """.trimIndent())
+        val puzzle = parseSudokuPadPayload(payload)
+        assertEquals(listOf(LineRule.GermanWhisper, LineRule.Unspecified), puzzle.lines.map { it.rule })
+        val tip = CellPosition(1, 3)
+        val cells = board(a to CellState(value = 3), b to notes(7, 8, 9), c to notes(1, 2, 3, 4, 5),
+            tip to CellState(cornerNotes = setOf(5, 6, 8, 9)))
+
+        val result = drag(cells, a, b, c, tip, puzzle = puzzle)
+        assertEquals(setOf(8, 9), result[b.index].centreNotes)
+        assertEquals(setOf(1, 2, 4), result[c.index].centreNotes)
+        assertEquals(setOf(6, 8, 9), result[tip.index].cornerNotes)
+        assertEquals(setOf(1, 2, 4, 5), drag(cells, a, c, puzzle = puzzle)[c.index].centreNotes)
+
+        val reverse = drag(board(b to notes(4, 5), c to CellState(value = 9)), c, b, puzzle = puzzle)
+        assertEquals(4, reverse[b.index].value)
+        val artworkOnly = parseSudokuPadPayload(payload.replace("green line", "blue line"))
+        assertEquals(LineRule.Unspecified, artworkOnly.lines.first().rule)
+    }
+
     @Test fun checksAndDragsUseTheSameDutchWhisperEdges() {
         val puzzle = empty.copy(lines = listOf(PuzzleLine(
             listOf(GridPoint(.5, .5), GridPoint(.5, 2.5)), rule = LineRule.DutchWhisper,

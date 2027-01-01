@@ -9,6 +9,22 @@ import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class GamePersistenceTest {
+    @Test fun reopeningAnOlderImportRecognizesGermanWhispersAndKeepsProgress() {
+        val puzzle = SudokuFixtures.empty.copy(
+            sourceUrl = "https://sudokupad.app/synthetic-whisper",
+            rules = listOf("Green lines are German whispers."),
+            lines = listOf(PuzzleLine(listOf(GridPoint(.5, .5), GridPoint(.5, 2.5)), color = "#67f067")),
+        )
+        val storage = MemoryAppStorage()
+        val cells = puzzle.startingCells().toMutableList().apply { this[0] = CellState(value = 2) }
+        val game = SavedGame(puzzle, cells, true, history = listOf(puzzle.startingCells()))
+        GameRepository(storage).saveGame(game)
+
+        val reopened = assertNotNull(GameRepository(storage).game(puzzle))
+        assertEquals(LineRule.GermanWhisper, reopened.puzzle.lines.single().rule)
+        assertEquals(game.copy(puzzle = reopened.puzzle), reopened)
+    }
+
     @Test fun reopeningAnOlderImportRecognizesThermometersAndKeepsProgress() {
         val bulb = GridPoint(.5, .5)
         val instructions = listOf(
