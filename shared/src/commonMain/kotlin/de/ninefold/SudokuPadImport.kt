@@ -61,7 +61,7 @@ internal fun parseSudokuPadPayload(payload: String, sourceUrl: String? = null): 
     val decoded = if (encoded.startsWith("{") || encoded.startsWith("[")) encoded
         else lzStringDecompressFromBase64(percentDecode(encoded))
     val root = parsePackedJson(decoded)
-    return puzzleFromJson(root, format == "fpuz", sourceUrl).withImportedThermometers().let { puzzle ->
+    return puzzleFromJson(root, format == "fpuz", sourceUrl).withImportedLineRules().let { puzzle ->
         puzzle.copy(importOmissions = sudokuPadOmissions(root, format == "fpuz", puzzle))
     }
 }
@@ -434,6 +434,25 @@ private fun diagonalCells(clue: GridPoint, arrow: PuzzleArrow, size: Int): List<
     }
 }
 
+private val germanWhisperInstruction = Regex(
+    """(?:^|[.!?]\s+)(?:Adjacent digits on (?:a green line|green lines) differ by at least (?:5|five)|Green lines are German whispers)\.""",
+    RegexOption.IGNORE_CASE,
+)
+
+internal fun Puzzle.withImportedLineRules(): Puzzle = withImportedThermometers().withImportedGermanWhispers()
+
+private fun Puzzle.withImportedGermanWhispers(): Puzzle {
+    if (!germanWhisperInstruction.containsMatchIn(rules.joinToString(" ").trim())) return this
+    val typedLines = lines.map { line ->
+        // SudokuMaker exports this green with an optional CSS alpha channel.
+        val green = line.color.lowercase().removeSuffix("ff") == "#67f067"
+        if (line.rule == LineRule.Unspecified && green && line.svgPath == null &&
+            line.points.size >= 2 && line.points.all { it.isCellCentre(size) }
+        ) line.copy(rule = LineRule.GermanWhisper) else line
+    }
+    return if (typedLines == lines) this else copy(lines = typedLines)
+}
+
 private val slowThermometerInstruction = Regex(
     """(?:Normal sudoku rules apply\.\s*)?Slow thermo(?:meters?)?:\s*digits along each thermometer shape must either increase or stay the same at each step, from the round bulb to the tip\.""",
     RegexOption.IGNORE_CASE,
@@ -445,7 +464,7 @@ private val thermometerInstruction = Regex(
 )
 
 /** Convert explicit thermometer rules and matching SudokuPad artwork into typed clues. */
-internal fun Puzzle.withImportedThermometers(): Puzzle {
+private fun Puzzle.withImportedThermometers(): Puzzle {
     val instructions = rules.joinToString(" ").trim()
     val rule = when {
         slowThermometerInstruction.matches(instructions) -> LineRule.SlowThermometer
@@ -468,11 +487,11 @@ internal fun Puzzle.withImportedThermometers(): Puzzle {
     return if (typedLines == lines) this else copy(lines = typedLines)
 }
 
+private fun GridPoint.isCellCentre(size: Int): Boolean =
+    cellPositionOrNull(size)?.let { this == GridPoint(it.row + .5, it.column + .5) } == true
+
 private fun PuzzleLine.importedThermometerPath(bulbs: List<PuzzleOverlay>, size: Int): List<CellPosition>? {
-    if (points.any {
-        val cell = it.cellPositionOrNull(size)
-        cell == null || it != GridPoint(cell.row + .5, cell.column + .5)
-    }) return null
+    if (!points.all { it.isCellCentre(size) }) return null
     if (points.zipWithNext().any { (a, b) ->
         val rows = abs(a.row - b.row)
         val columns = abs(a.column - b.column)
